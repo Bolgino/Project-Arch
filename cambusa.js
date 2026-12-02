@@ -842,7 +842,7 @@ function collegaEventi() {
         'apri-uso': () => { renderUso(); $('#uso-nome').value = store.get('nome', ''); $('#uso-errore').hidden = true; ui.apri('foglio-uso'); },
         'uso-togli': el => { state.uso.splice(Number(el.dataset.ref), 1); salvaUso(); renderUso(); renderDispensa(); renderBarraUso(); if (!state.uso.length) ui.chiudi(); },
         'svuota-uso': () => { state.uso = []; salvaUso(); renderDispensa(); renderBarraUso(); ui.chiudi(); },
-        'apri-rifornisci': () => { state.rifornisci = {}; state.rifTesto = ''; $('#rif-cerca').value = ''; $('#rif-nome').value = store.get('nome', ''); renderRifornisci(); ui.apri('foglio-rifornisci'); },
+        'apri-rifornisci': () => { state.rifornisci = {}; state.rifTesto = ''; $('#rif-cerca').value = ''; $('#rif-nome').value = store.get('nome', '') || auth.nome; renderRifornisci(); ui.apri('foglio-rifornisci'); },
         'nuovo-prodotto': () => apriProdotto(),
         'modifica-prodotto': el => apriProdotto(el.dataset.ref),
         'elimina-prodotto': () => eliminaProdotto(),
@@ -878,11 +878,6 @@ function collegaEventi() {
     $('#form-prodotto').addEventListener('submit', salvaProdotto);
 }
 
-function impostaAccount() {
-    const b = $('#btn-account');
-    if (auth.user) { b.innerHTML = icon('esci'); b.setAttribute('aria-label', 'Esci dall\'area admin'); b.onclick = async () => { if (await ui.chiedi({ titolo: 'Uscire dall\'area admin?', ok: 'Esci' })) auth.logout(); }; }
-    else { b.innerHTML = icon('lucchetto'); b.setAttribute('aria-label', 'Accesso admin'); b.onclick = () => auth.apriLogin(); }
-}
 function riempiIcone() {
     $$('[data-ico]').forEach(el => { el.outerHTML = icon(el.dataset.ico, el.closest('.btn') && !el.closest('.btn-icona') ? 'ico-s' : ''); });
     $$('[data-chiudi]').forEach(el => { if (!el.innerHTML.trim()) el.innerHTML = icon('chiudi'); });
@@ -905,7 +900,7 @@ function attivaTempoReale() {
     ui.montaFogliComuni();
     riempiIcone();
     await auth.init();
-    impostaAccount();
+    montaTestata('cambusa');
     if (inManutenzione('cambusa')) {
         mostraManutenzione($('#main'), 'Stiamo riordinando la cambusa, torna più tardi.');
         $('.nav-basso').hidden = true;

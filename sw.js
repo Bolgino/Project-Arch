@@ -1,9 +1,10 @@
 // Cambia la versione per forzare l'aggiornamento sui telefoni
-const CACHE_NAME = 'azimut-arch-v4';
+const CACHE_NAME = 'azimut-arch-v5';
 
 const FILE_DEL_SITO = [
   './',
   './index.html',
+  './aiuto.html',
   './armadio.html',
   './armadio.js',
   './cambusa.html',

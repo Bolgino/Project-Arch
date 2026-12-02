@@ -46,11 +46,13 @@
         .freccia b { display: block; font-family: var(--display); font-size: 38px; line-height: 1; letter-spacing: .02em; }
         .freccia span { display: block; font-size: 14.5px; opacity: .9; margin-top: 4px; }
         .piede { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: auto; padding-top: 18px; }
+        .aiuto-alto { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: 12px; }
         .piede .motto { font-family: var(--display); font-weight: 600; font-size: 18px; color: var(--grigio); }
     </style>
 </head>
 <body>
     <main class="portale" id="portale">
+        <div class="aiuto-alto" id="aiuto-alto"></div>
         <div class="marchio">
             <img src="icon-192.png" alt="">
             <h1>Azimut.Arch</h1>
@@ -70,7 +72,7 @@
 
         <div class="piede">
             <button class="btn btn-tenue" data-installa hidden>Installa l'app sul telefono</button>
-            <button class="btn btn-testo" id="btn-admin" type="button">Accesso admin</button>
+            <button class="btn btn-testo" id="btn-admin" type="button">Accesso capi</button>
             <p class="motto">Estote parati</p>
         </div>
     </main>
@@ -81,13 +83,10 @@
         (async function () {
             ui.montaFogliComuni();
             await auth.init();
+            $('#aiuto-alto').innerHTML = aiuto.bottone('portale');
             const btn = $('#btn-admin');
-            if (auth.user) {
-                btn.textContent = 'Esci dall\'area admin';
-                btn.onclick = () => auth.logout();
-            } else {
-                btn.onclick = () => auth.apriLogin();
-            }
+            if (auth.user) btn.textContent = auth.nome ? `Il tuo account (${auth.nome})` : 'Il tuo account';
+            btn.onclick = () => auth.apriAccount();
             if (inManutenzione('portale')) {
                 mostraManutenzione($('#portale'), 'Stiamo sistemando il sito, torna più tardi.');
             }

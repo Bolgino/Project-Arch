@@ -406,3 +406,18 @@ button.riga { width: 100%; text-align: left; background: none; border-left: 0; b
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- Aiuto ---------- */
+.btn-aiuto { position: relative; font-family: var(--display); font-weight: 700; font-size: 22px; line-height: 1; }
+.btn-aiuto.nuovo::after { content: ""; position: absolute; top: 6px; right: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--fuoco); box-shadow: 0 0 0 2px var(--superficie); animation: aiuto-pulsa 1.8s ease-in-out infinite; }
+@keyframes aiuto-pulsa { 50% { transform: scale(1.35); } }
+@media (prefers-reduced-motion: reduce) { .btn-aiuto.nuovo::after { animation: none; } }
+.aiuto-sezione { margin-bottom: 18px; }
+.aiuto-sezione h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.aiuto-per { font-family: inherit; font-size: 12px; font-weight: 700; letter-spacing: .02em; padding: 2px 8px; border-radius: 99px; background: var(--fuoco-chiaro); color: var(--fuoco-scuro); }
+.aiuto-voce { background: var(--superficie); border: 1px solid var(--linea); border-radius: 12px; margin-bottom: 6px; }
+.aiuto-voce summary { cursor: pointer; font-weight: 700; padding: 12px 40px 12px 14px; min-height: 48px; display: flex; align-items: center; position: relative; list-style: none; }
+.aiuto-voce summary::-webkit-details-marker { display: none; }
+.aiuto-voce summary::after { content: "+"; position: absolute; right: 14px; font-size: 22px; font-weight: 400; color: var(--grigio); }
+.aiuto-voce[open] summary::after { content: "−"; }
+.aiuto-voce p { padding: 0 14px 14px; margin: 0; color: var(--inchiostro); }
