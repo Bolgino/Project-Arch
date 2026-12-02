@@ -442,7 +442,7 @@ async function inviaRichiesta(e) {
 // Navigazione
 // =====================================================================
 function nav(vista) {
-    if (vista === 'admin' && !auth.admin) vista = 'negozio';
+    if (vista === 'admin' && !auth.capo) vista = 'negozio';
     state.vista = vista;
     for (const v of ['negozio', 'richieste', 'admin']) $('#vista-' + v).hidden = v !== vista;
     $$('.nav-voce').forEach(b => b.dataset.vista === vista ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
@@ -463,6 +463,7 @@ async function caricaMovimenti(forza = false) {
 }
 
 async function renderAdmin() {
+    if (!auth.admin) state.tab = 'carico';
     $$('#tabs-admin .tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === state.tab));
     const corpo = $('#admin-corpo');
     if (['ordine', 'movimenti', 'statistiche'].includes(state.tab) && !state.movimenti) {
@@ -756,6 +757,10 @@ async function confermaCarico() {
     const { error } = await sb.rpc('carica_armadio', { p_voci: voci, p_nota: 'Rifornimento' });
     ui.carica(false);
     if (error) return ui.toast(errMsg(error), 'errore');
+    if (!auth.admin) {
+        const elenco = voci.map(v => `<li>${v.qty} × ${esc(state.mappa.get(v.oggetto_id)?.nome || '?')}</li>`).join('');
+        notifica(`Armadio: carico di ${auth.nome || 'un capo'}`, `<p><b>${esc(auth.nome || auth.user?.email || 'Un capo')}</b> ha caricato nell'armadio:</p><ul>${elenco}</ul>`);
+    }
     state.carico = {}; state.caricoTesto = ''; state.movimenti = null;
     ui.toast(`Caricati ${fmt.pezzi(voci.reduce((a, v) => a + v.qty, 0))}`);
     await caricaDati();
@@ -1045,12 +1050,6 @@ function collegaEventi() {
     }, 150));
 }
 
-function impostaAccount() {
-    const b = $('#btn-account');
-    if (auth.user) { b.innerHTML = icon('esci'); b.setAttribute('aria-label', 'Esci dall\'area admin'); b.onclick = async () => { if (await ui.chiedi({ titolo: 'Uscire dall\'area admin?', ok: 'Esci' })) auth.logout(); }; }
-    else { b.innerHTML = icon('lucchetto'); b.setAttribute('aria-label', 'Accesso admin'); b.onclick = () => auth.apriLogin(); }
-}
-
 function riempiIcone() {
     $$('[data-ico]').forEach(el => { el.outerHTML = icon(el.dataset.ico); });
     $$('[data-chiudi]').forEach(el => { if (!el.innerHTML.trim()) el.innerHTML = icon('chiudi'); });
@@ -1074,13 +1073,19 @@ function attivaTempoReale() {
     ui.montaFogliComuni();
     riempiIcone();
     await auth.init();
-    impostaAccount();
+    montaTestata('armadio');
     if (inManutenzione('armadio')) {
         mostraManutenzione($('#main'), 'Stiamo contando le patacche, torna più tardi.');
         $('.nav-basso').hidden = true;
         return;
     }
-    $('#nav-admin').hidden = !auth.admin;
+    $('#nav-admin').hidden = !auth.capo;
+    if (auth.capo && !auth.admin) {
+        // Il capo vede solo il carico: la voce in basso diventa "Carico"
+        $('#nav-admin').innerHTML = icon('camion') + 'Carico';
+        $$('#tabs-admin .tab').forEach(t => { t.hidden = t.dataset.tab !== 'carico'; });
+        $('#tabs-admin').hidden = true;
+    }
     collegaEventi();
     osservaBarraFiltri();
     const daIndirizzo = () => { const h = location.hash.slice(1); nav(['richieste', 'admin'].includes(h) ? h : 'negozio'); };

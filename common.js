@@ -208,7 +208,7 @@ const ui = {
         <section class="foglio" id="foglio-login" role="dialog" aria-modal="true" aria-labelledby="login-titolo" hidden>
             <div class="maniglia"></div>
             <div class="foglio-testa">
-                <h2 id="login-titolo">Accesso admin</h2>
+                <h2 id="login-titolo">Accesso capi</h2>
                 <button class="btn btn-icona btn-testo" data-chiudi aria-label="Chiudi">${icon('chiudi')}</button>
             </div>
             <form class="foglio-corpo" id="login-form">
@@ -224,6 +224,8 @@ const ui = {
             const ok = await auth.login($('#log-mail').value.trim(), $('#log-pass').value);
             if (!ok) { err.textContent = 'Email o password sbagliate.'; err.hidden = false; }
         });
+        account.monta();
+        aiuto.monta();
         document.addEventListener('click', (e) => { if (e.target.closest('[data-chiudi]')) ui.chiudi(); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui._pila.length) ui.chiudi(); });
         window.addEventListener('popstate', () => ui._daIndietro());
@@ -241,23 +243,33 @@ function azioni(root, handlers) {
 }
 
 // ---------- Accesso ----------
+// ruolo: 'admin' = super admin (tutto), 'capo' = può caricare il materiale comprato, null = nessun permesso
 const auth = {
     user: null,
-    admin: false,
+    ruolo: null,
+    nome: '',
+    get admin() { return this.ruolo === 'admin'; },
+    get capo() { return this.ruolo === 'admin' || this.ruolo === 'capo'; },
     async init() {
         try {
             const { data } = await sb.auth.getSession();
             this.user = data?.session?.user || null;
-            if (this.user) this.admin = await this.verificaAdmin();
+            if (this.user) await this.leggiRuolo();
         } catch (e) { console.warn('auth', e); }
         return this;
     },
-    async verificaAdmin() {
-        const { data, error } = await sb.rpc('is_admin');
-        if (error) return this.user?.email === CONFIG.adminEmail;
-        return data === true;
+    async leggiRuolo() {
+        const { data, error } = await sb.rpc('mio_ruolo');
+        if (error) {
+            // Database senza la migrazione dei capi: vale la regola vecchia
+            const { data: adm } = await sb.rpc('is_admin');
+            this.ruolo = adm === true || this.user?.email === CONFIG.adminEmail ? 'admin' : null;
+        } else this.ruolo = data || null;
+        const { data: p } = await sb.from('profili').select('nome').eq('id', this.user.id).maybeSingle();
+        this.nome = p?.nome || '';
     },
     apriLogin() { ui.apri('foglio-login'); },
+    apriAccount() { this.user ? account.apri() : this.apriLogin(); },
     async login(email, password) {
         ui.carica(true);
         const { error } = await sb.auth.signInWithPassword({ email, password });
@@ -272,6 +284,332 @@ const auth = {
     }
 };
 
+// ---------- Account, password e gestione capi ----------
+const NOMI_RUOLO = { admin: 'Admin', capo: 'Capo', sospeso: 'Sospeso' };
+
+const account = {
+    capi: [],
+    monta() {
+        document.body.insertAdjacentHTML('beforeend', `
+        <section class="foglio" id="foglio-account" role="dialog" aria-modal="true" aria-labelledby="account-titolo" hidden>
+            <div class="maniglia"></div>
+            <div class="foglio-testa">
+                <h2 id="account-titolo">Il tuo account</h2>
+                <button class="btn btn-icona btn-testo" data-chiudi aria-label="Chiudi">${icon('chiudi')}</button>
+            </div>
+            <div class="foglio-corpo">
+                <div class="riga" style="padding:0 0 14px;border:0">${icon('utente')}
+                    <div class="riga-testo"><div class="riga-titolo" id="account-nome"></div><div class="riga-sotto" id="account-sotto"></div></div></div>
+                <p class="avviso info" id="account-nota" hidden></p>
+                <div class="lista">
+                    <button class="riga" type="button" id="account-capi" hidden>${icon('persone')}<span class="riga-testo"><span class="riga-titolo" style="display:block">Gestisci capi</span><span class="riga-sotto">Aggiungi capi e scegli cosa possono fare</span></span>${icon('avanti')}</button>
+                    <button class="riga" type="button" id="account-password">${icon('lucchetto')}<span class="riga-testo"><span class="riga-titolo" style="display:block">Cambia password</span></span>${icon('avanti')}</button>
+                    <button class="riga" type="button" id="account-esci">${icon('esci')}<span class="riga-testo"><span class="riga-titolo" style="display:block">Esci</span></span></button>
+                </div>
+            </div>
+        </section>
+
+        <section class="foglio" id="foglio-password" role="dialog" aria-modal="true" aria-labelledby="password-titolo" hidden>
+            <div class="maniglia"></div>
+            <div class="foglio-testa">
+                <h2 id="password-titolo">Cambia password</h2>
+                <button class="btn btn-icona btn-testo" data-chiudi aria-label="Chiudi">${icon('chiudi')}</button>
+            </div>
+            <form class="foglio-corpo" id="form-password">
+                <label class="campo"><span>Nuova password (almeno 8 caratteri)</span><input type="password" id="pw-nuova" minlength="8" autocomplete="new-password" required></label>
+                <label class="campo"><span>Riscrivila</span><input type="password" id="pw-ripeti" minlength="8" autocomplete="new-password" required></label>
+                <p id="pw-errore" class="avviso errore" hidden></p>
+                <button class="btn btn-primario btn-grande btn-largo" type="submit">Salva password</button>
+            </form>
+        </section>
+
+        <section class="foglio" id="foglio-capi" role="dialog" aria-modal="true" aria-labelledby="capi-titolo" hidden>
+            <div class="maniglia"></div>
+            <div class="foglio-testa">
+                <h2 id="capi-titolo">Capi</h2>
+                <button class="btn btn-icona btn-testo" data-chiudi aria-label="Chiudi">${icon('chiudi')}</button>
+            </div>
+            <div class="foglio-corpo">
+                <p class="tenue piccolo" style="margin-bottom:12px"><b>Capo</b>: può caricare nell'armadio il materiale che ha comprato. <b>Admin</b>: può fare tutto. <b>Sospeso</b>: entra ma non può fare niente.</p>
+                <div id="capi-lista" class="lista"></div>
+                <form class="riquadro" id="form-capo" style="margin-top:16px">
+                    <h3 style="margin-bottom:10px">Aggiungi un capo</h3>
+                    <label class="campo"><span>Nome (come compare nei movimenti)</span><input id="capo-nome" maxlength="60" required placeholder="Es. Akela"></label>
+                    <label class="campo"><span>Email</span><input type="email" id="capo-mail" required autocomplete="off"></label>
+                    <label class="campo"><span>Password provvisoria</span>
+                        <div style="display:flex;gap:8px"><input class="input" id="capo-pass" minlength="8" required autocomplete="off" style="flex:1">
+                        <button class="btn" type="button" id="capo-genera">Genera</button></div></label>
+                    <p id="capo-errore" class="avviso errore" hidden></p>
+                    <button class="btn btn-primario btn-largo" type="submit">Crea account</button>
+                </form>
+            </div>
+        </section>
+
+        <section class="foglio" id="foglio-capo-creato" role="dialog" aria-modal="true" aria-labelledby="creato-titolo" hidden>
+            <div class="maniglia"></div>
+            <div class="foglio-corpo">
+                <h2 id="creato-titolo" style="margin-bottom:8px">Account pronto</h2>
+                <p class="tenue" style="margin-bottom:10px">Manda questi dati al capo. Dopo il primo accesso può cambiare la password dal suo account.</p>
+                <pre id="creato-testo" class="riquadro" style="white-space:pre-wrap;font:inherit;margin:0"></pre>
+            </div>
+            <div class="foglio-piede">
+                <button class="btn btn-primario btn-grande" type="button" id="creato-condividi">${icon('condividi', 'ico-s')}Condividi</button>
+                <button class="btn btn-grande" type="button" id="creato-copia">${icon('copia', 'ico-s')}Copia</button>
+            </div>
+        </section>`);
+
+        $('#account-esci').onclick = async () => { if (await ui.chiedi({ titolo: 'Vuoi uscire?', ok: 'Esci' })) auth.logout(); };
+        $('#account-password').onclick = () => { $('#form-password').reset(); $('#pw-errore').hidden = true; ui.apri('foglio-password'); };
+        $('#account-capi').onclick = () => this.apriCapi();
+        $('#form-password').addEventListener('submit', (e) => this.salvaPassword(e));
+        $('#form-capo').addEventListener('submit', (e) => this.creaCapo(e));
+        $('#capo-genera').onclick = () => { $('#capo-pass').value = this.generaPassword(); };
+        $('#creato-copia').onclick = () => copiaTesto($('#creato-testo').textContent);
+        $('#creato-condividi').onclick = () => condividiTesto('Accesso Azimut.Arch', $('#creato-testo').textContent);
+        azioni($('#capi-lista'), {
+            'capo-ruolo': el => this.cambiaRuolo(el.dataset.ref, el.dataset.val),
+            'capo-password': el => this.nuovaPassword(el.dataset.ref)
+        });
+    },
+
+    apri() {
+        $('#account-nome').textContent = auth.nome || auth.user?.email || '';
+        $('#account-sotto').textContent = `${auth.user?.email || ''}${auth.ruolo ? ' · ' + NOMI_RUOLO[auth.ruolo] : ''}`;
+        const nota = $('#account-nota');
+        nota.hidden = auth.capo;
+        nota.textContent = 'Il tuo account per ora non ha permessi: chiedi all\'admin di attivarlo.';
+        $('#account-capi').hidden = !auth.admin;
+        ui.apri('foglio-account');
+    },
+
+    async salvaPassword(e) {
+        e.preventDefault();
+        const err = $('#pw-errore'); err.hidden = true;
+        const p1 = $('#pw-nuova').value, p2 = $('#pw-ripeti').value;
+        if (p1 !== p2) { err.textContent = 'Le due password non sono uguali.'; err.hidden = false; return; }
+        ui.carica(true);
+        const { error } = await sb.auth.updateUser({ password: p1 });
+        ui.carica(false);
+        if (error) { err.textContent = /same|different/i.test(error.message) ? 'È uguale a quella di prima: scegline un\'altra.' : errMsg(error); err.hidden = false; return; }
+        ui.chiudi();
+        ui.toast('Password cambiata');
+    },
+
+    generaPassword() {
+        const c = 'abcdefghijkmnpqrstuvwxyz23456789';
+        const a = new Uint32Array(10); crypto.getRandomValues(a);
+        return Array.from(a, n => c[n % c.length]).join('');
+    },
+
+    async apriCapi() {
+        $('#form-capo').reset(); $('#capo-errore').hidden = true;
+        $('#capi-lista').innerHTML = `<div class="scheletro" style="height:120px"></div>`;
+        ui.apri('foglio-capi');
+        await this.caricaCapi();
+    },
+
+    async caricaCapi() {
+        const { data, error } = await sb.rpc('lista_capi');
+        if (error) { $('#capi-lista').innerHTML = `<p class="avviso errore" style="margin:0">${esc(errMsg(error))}</p>`; return; }
+        this.capi = data || [];
+        $('#capi-lista').innerHTML = this.capi.map(c => {
+            const io = c.id === auth.user?.id;
+            const bottone = (ruolo, testo) => `<button class="btn btn-piccolo" data-act="capo-ruolo" data-ref="${c.id}" data-val="${ruolo}" type="button">${testo}</button>`;
+            const azioni = io ? '' : `<div class="fila-btn" style="margin-top:8px">
+                ${c.ruolo === 'admin' ? bottone('capo', 'Rendi capo') : bottone('admin', 'Rendi admin')}
+                ${c.ruolo === 'sospeso' ? bottone('capo', 'Riattiva') : bottone('sospeso', 'Sospendi')}
+                <button class="btn btn-piccolo btn-testo" data-act="capo-password" data-ref="${c.id}" type="button">Nuova password</button></div>`;
+            return `<div class="riga" style="align-items:flex-start">${icon(c.ruolo === 'admin' ? 'impostazioni' : 'utente')}
+                <div class="riga-testo"><div class="riga-titolo">${esc(c.nome || c.email)}${io ? ' (tu)' : ''}</div>
+                    <div class="riga-sotto">${esc(c.email)} · <b>${esc(NOMI_RUOLO[c.ruolo] || c.ruolo || 'Nessun ruolo')}</b>${c.ultimo_accesso ? ` · ultimo accesso ${fmt.quando(c.ultimo_accesso)}` : ' · mai entrato'}</div>
+                    ${azioni}</div></div>`;
+        }).join('') || `<div class="vuoto"><p>Ancora nessun capo.</p></div>`;
+    },
+
+    async cambiaRuolo(id, ruolo) {
+        const c = this.capi.find(x => x.id === id);
+        if (ruolo === 'admin' && !(await ui.chiedi({ titolo: `Rendere admin ${c?.nome || ''}?`, ok: 'Rendi admin',
+            testo: 'Potrà fare tutto quello che fai tu: modificare l\'inventario, annullare movimenti e gestire i capi.' }))) return;
+        ui.carica(true);
+        const { error } = await sb.rpc('imposta_capo', { p_id: id, p_ruolo: ruolo });
+        ui.carica(false);
+        if (error) return ui.toast(errMsg(error), 'errore');
+        ui.toast('Fatto');
+        await this.caricaCapi();
+    },
+
+    // Chiama la funzione crea-capo con il token di chi è collegato
+    async chiamaFunzione(corpo) {
+        const { data: s } = await sb.auth.getSession();
+        const res = await fetch(`${CONFIG.url}/functions/v1/crea-capo`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${s?.session?.access_token || ''}`, 'apikey': CONFIG.key, 'Content-Type': 'application/json' },
+            body: JSON.stringify(corpo)
+        });
+        const dati = await res.json().catch(() => ({}));
+        if (!res.ok || dati.error) throw new Error(dati.error || 'Errore del server');
+        return dati;
+    },
+
+    testoAccesso(nome, email, password) {
+        return `Ciao ${nome}! Ecco il tuo accesso ad Azimut.Arch\n\n${location.origin}${location.pathname.replace(/[^/]*$/, '')}\nEmail: ${email}\nPassword: ${password}\n\nEntra dal lucchetto in alto (o da "Accesso capi" nella pagina iniziale). Poi puoi cambiare la password dal tuo account.`;
+    },
+
+    async creaCapo(e) {
+        e.preventDefault();
+        const err = $('#capo-errore'); err.hidden = true;
+        const nome = $('#capo-nome').value.trim(), email = $('#capo-mail').value.trim(), password = $('#capo-pass').value;
+        ui.carica(true);
+        try {
+            await this.chiamaFunzione({ nome, email, password });
+        } catch (x) {
+            ui.carica(false);
+            err.textContent = errMsg(x); err.hidden = false; return;
+        }
+        ui.carica(false);
+        $('#form-capo').reset();
+        await this.caricaCapi();
+        $('#creato-testo').textContent = this.testoAccesso(nome, email, password);
+        ui.apri('foglio-capo-creato');
+    },
+
+    async nuovaPassword(id) {
+        const c = this.capi.find(x => x.id === id);
+        if (!c) return;
+        const password = this.generaPassword();
+        if (!(await ui.chiedi({ titolo: `Nuova password per ${c.nome || c.email}?`, ok: 'Crea password',
+            testo: 'Quella vecchia smette di funzionare. Poi ti do il messaggio da mandargli.' }))) return;
+        ui.carica(true);
+        try { await this.chiamaFunzione({ azione: 'password', id, password }); }
+        catch (x) { ui.carica(false); return ui.toast(errMsg(x), 'errore'); }
+        ui.carica(false);
+        $('#creato-testo').textContent = this.testoAccesso(c.nome || '', c.email, password);
+        ui.apri('foglio-capo-creato');
+    }
+};
+
+// Bottoni in alto a destra: "?" (aiuto) e lucchetto/account
+function montaTestata(pagina) {
+    const b = $('#btn-account');
+    if (b) {
+        b.innerHTML = icon(auth.user ? 'utente' : 'lucchetto');
+        b.setAttribute('aria-label', auth.user ? 'Il tuo account' : 'Accesso capi');
+        b.onclick = () => auth.apriAccount();
+        b.insertAdjacentHTML('beforebegin', aiuto.bottone(pagina));
+    }
+}
+
+// ---------- Aiuto ----------
+// Ogni pagina ha le sue sezioni; "per" dice a chi servono: tutti, capi (capi e admin), admin.
+const AIUTO = {
+    portale: {
+        titolo: 'Azimut.Arch',
+        sezioni: [
+            { per: 'tutti', titolo: 'A cosa serve', voci: [
+                ['Cos\'è questo sito?', 'Tiene il conto del materiale del gruppo. Nell\'<b>Armadio</b> ci sono distintivi, specialità e kit promessa; nella <b>Cambusa</b> la dispensa, le ricette e i menu dei campi.'],
+                ['Devo registrarmi?', 'No. Chiunque può guardare, prendere dall\'armadio e usare la cambusa. L\'accesso serve solo ai capi che caricano il materiale comprato e all\'admin.'],
+                ['Posso averlo sul telefono come un\'app?', 'Sì. Se compare il tasto <b>Installa l\'app sul telefono</b> toccalo. Altrimenti: su iPhone apri il sito con Safari, tocca Condividi e poi <b>Aggiungi alla schermata Home</b>; su Android apri il menu di Chrome (i tre puntini) e scegli <b>Installa app</b>.']
+            ] },
+            { per: 'capi', titolo: 'Per i capi', voci: [
+                ['Come entro?', 'Tocca <b>Accesso capi</b> in fondo alla pagina iniziale, o il lucchetto in alto nell\'Armadio e nella Cambusa, e usa email e password che ti ha mandato l\'admin.'],
+                ['Come cambio la password?', 'Una volta dentro tocca l\'omino in alto a destra, poi <b>Cambia password</b>.'],
+                ['Ho dimenticato la password', 'Chiedi all\'admin: dalla gestione capi può farti una password nuova.']
+            ] },
+            { per: 'admin', titolo: 'Per l\'admin', voci: [
+                ['Come aggiungo un capo?', 'Tocca l\'omino in alto (o <b>Il tuo account</b> nella pagina iniziale), poi <b>Gestisci capi</b>. Scrivi nome, email e una password provvisoria (o tocca <b>Genera</b>): alla fine ti preparo il messaggio da mandargli su WhatsApp.'],
+                ['Che differenza c\'è tra capo e admin?', 'Il <b>capo</b> può solo caricare nell\'armadio il materiale che ha comprato: ogni carico finisce nei movimenti col suo nome e ti arriva un\'email. L\'<b>admin</b> può fare tutto. Un capo <b>sospeso</b> può entrare ma non fare niente.']
+            ] }
+        ]
+    },
+    armadio: {
+        titolo: 'Armadio',
+        sezioni: [
+            { per: 'tutti', titolo: 'Prendere materiale', voci: [
+                ['Come prendo dei distintivi?', 'Cerca il distintivo o tocca la branca in alto, poi <b>+</b> per metterlo nello <b>zaino</b>. Quando hai finito tocca la barra verde in basso, scrivi il tuo nome e conferma: i pezzi vengono tolti dall\'armadio.'],
+                ['Cosa sono i kit?', 'Gruppi di pezzi che si prendono insieme, come quelli della promessa. Prendendo un kit si tolgono dall\'armadio tutti i suoi pezzi.'],
+                ['Ho sbagliato un prelievo', 'Avvisa l\'admin: può annullarlo e rimettere i pezzi nell\'armadio.'],
+                ['Non vedo un distintivo', 'Forse è finito: accendi <b>Mostra anche gli esauriti</b>. Per un esaurito puoi toccare <b>Serve!</b> così finisce nel prossimo ordine.']
+            ] },
+            { per: 'tutti', titolo: 'Richieste', voci: [
+                ['Manca qualcosa che non c\'è nell\'elenco?', 'Vai in <b>Richieste</b> in basso e scrivi cosa serve e chi sei. L\'admin lo vede e lo mette nel prossimo ordine.'],
+                ['Come so se è arrivato?', 'Quando il materiale viene caricato, la richiesta passa in <b>Arrivati di recente</b>.']
+            ] },
+            { per: 'capi', titolo: 'Caricare quello che hai comprato', voci: [
+                ['Ho comprato dei distintivi: come li aggiungo?', 'Entra con il lucchetto in alto, poi tocca <b>Carico</b> nella barra in basso. Cerca ogni oggetto, segna con <b>+</b> quanti pezzi metti nell\'armadio e tocca <b>Carica</b>. Il carico resta nei movimenti col tuo nome.'],
+                ['L\'oggetto che ho comprato non è nell\'elenco', 'Scrivilo in <b>Richieste</b> (es. "comprati 5 distintivi X, da aggiungere"): l\'admin crea l\'oggetto e lo carica.'],
+                ['Ho caricato una quantità sbagliata', 'Avvisa l\'admin: può annullare il carico dai movimenti, poi lo rifai giusto.']
+            ] },
+            { per: 'admin', titolo: 'Gestione', voci: [
+                ['Inventario', 'Tutti gli oggetti con quantità e soglia di avviso. Tocca un oggetto per cambiare nome, foto, quantità o soglia.'],
+                ['Ordine', 'Propone da solo cosa ordinare al Centro Forniture (esauriti, sotto soglia, richiesti). Cambia le quantità, copia o condividi la lista e tocca <b>Segna come inviato</b>. Quando arriva il pacco tocca <b>È arrivato</b>.'],
+                ['Kit, movimenti e statistiche', 'Nei <b>Kit</b> componi i gruppi di pezzi. Nei <b>Movimenti</b> vedi ogni prelievo e carico e puoi annullarlo. Le <b>Statistiche</b> mostrano cosa esce di più.']
+            ] }
+        ]
+    },
+    cambusa: {
+        titolo: 'Cambusa',
+        sezioni: [
+            { per: 'tutti', titolo: 'Menu dei campi', voci: [
+                ['Come preparo il menu di un campo?', 'In <b>Menu</b> tocca <b>Nuovo menu</b>, scrivi nome, date e quante persone. Poi tocca ogni pasto e scegli le ricette.'],
+                ['Come faccio la lista della spesa?', 'Apri il menu: la lista della spesa somma gli ingredienti di tutte le ricette per il numero di persone, togliendo quello che c\'è già in dispensa.'],
+                ['Posso partire da un campo vecchio?', 'Sì: duplica un menu vecchio e cambia solo quello che serve.']
+            ] },
+            { per: 'tutti', titolo: 'Ricette', voci: [
+                ['Come aggiungo una ricetta?', 'In <b>Ricette</b> tocca <b>+</b>, scrivi gli ingredienti con le dosi e per quante persone sono. La ricetta resta in attesa finché l\'admin non la approva; intanto puoi ancora modificarla.']
+            ] },
+            { per: 'tutti', titolo: 'Dispensa', voci: [
+                ['Ho usato della roba della dispensa', 'Tocca il prodotto, scrivi quanto ne hai usato e conferma dalla barra in basso con il tuo nome.'],
+                ['Ho comprato della roba', 'Tocca <b>Rifornisci</b>, scrivi quanto aggiungi di ogni prodotto e, se serve, la nuova scadenza.'],
+                ['Il prodotto che ho comprato non c\'è', 'Tocca <b>Aggiungi prodotto</b>: compare subito, l\'admin lo approva dopo.'],
+                ['Le scadenze?', 'Ogni giorno il sito controlla le scadenze e avvisa l\'admin per email di quello che sta per scadere.']
+            ] },
+            { per: 'admin', titolo: 'Gestione', voci: [
+                ['Da approvare', 'Ricette e prodotti proposti da altri: approvali, sistemali o eliminali.'],
+                ['Dispensa e movimenti', 'Correggi quantità e soglie, e guarda chi ha usato o rifornito cosa.']
+            ] }
+        ]
+    }
+};
+
+const aiuto = {
+    pagina: 'portale',
+    bottone(pagina) {
+        this.pagina = pagina;
+        const nuovo = !store.get('aiuto_visto_' + pagina, false);
+        return `<button class="btn btn-icona btn-aiuto${nuovo ? ' nuovo' : ''}" type="button" data-aiuto aria-label="Aiuto: come funziona">?</button>`;
+    },
+    monta() {
+        document.body.insertAdjacentHTML('beforeend', `
+        <section class="foglio" id="foglio-aiuto" role="dialog" aria-modal="true" aria-labelledby="aiuto-titolo" hidden>
+            <div class="maniglia"></div>
+            <div class="foglio-testa">
+                <h2 id="aiuto-titolo">Come funziona</h2>
+                <button class="btn btn-icona btn-testo" data-chiudi aria-label="Chiudi">${icon('chiudi')}</button>
+            </div>
+            <div class="foglio-corpo" id="aiuto-corpo"></div>
+            <div class="foglio-piede"><a class="btn btn-grande btn-largo" href="aiuto.html">${icon('libro', 'ico-s')}Guida completa</a></div>
+        </section>`);
+        document.addEventListener('click', (e) => { if (e.target.closest('[data-aiuto]')) this.apri(); });
+    },
+    // Tutte le sezioni utili a chi guarda: chi non è entrato vede comunque come si fa a entrare
+    html(pagina, tutte = false) {
+        const g = AIUTO[pagina];
+        const etichetta = { capi: 'Per i capi', admin: 'Solo admin' };
+        return g.sezioni.filter(s => tutte || s.per === 'tutti' || (s.per === 'capi' && (auth.capo || !auth.user)) || (s.per === 'admin' && auth.admin))
+            .map(s => `<section class="aiuto-sezione">
+                <h3>${esc(s.titolo)}${s.per !== 'tutti' ? ` <span class="aiuto-per">${etichetta[s.per]}</span>` : ''}</h3>
+                ${s.voci.map(([d, r]) => `<details class="aiuto-voce"><summary>${esc(d)}</summary><p>${r}</p></details>`).join('')}
+            </section>`).join('');
+    },
+    apri() {
+        store.set('aiuto_visto_' + this.pagina, true);
+        $$('.btn-aiuto').forEach(b => b.classList.remove('nuovo'));
+        $('#aiuto-titolo').textContent = 'Come funziona: ' + AIUTO[this.pagina].titolo;
+        $('#aiuto-corpo').innerHTML = this.html(this.pagina);
+        ui.apri('foglio-aiuto');
+    }
+};
+
 // Pagina chiusa per manutenzione? (l'admin passa comunque)
 function inManutenzione(pagina) {
     return MANUTENZIONE[pagina] && !auth.admin;
@@ -282,7 +620,7 @@ function mostraManutenzione(contenitore, testo) {
             ${icon('impostazioni')}
             <h2>Chiuso per manutenzione</h2>
             <p class="tenue">${esc(testo)}</p>
-            <button class="btn btn-testo" style="margin-top:18px" onclick="auth.apriLogin()">Accesso admin</button>
+            <button class="btn btn-testo" style="margin-top:18px" onclick="auth.apriLogin()">Accesso capi</button>
         </div></div>`;
 }
 

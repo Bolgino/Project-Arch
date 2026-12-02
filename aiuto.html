@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Guida · Azimut.Arch</title>
+    <link rel="icon" type="image/png" href="icon-192.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#163f30">
+    <link rel="preload" href="fonts/BarlowCondensed-Bold.woff" as="font" type="font/woff" crossorigin>
+    <link rel="stylesheet" href="common.css">
+    <style>
+        .indice { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+        .capitolo { scroll-margin-top: 90px; margin-bottom: 28px; }
+        .capitolo > h2 { font-size: 30px; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+<header class="testata">
+    <div class="testata-riga">
+        <a class="testata-logo" href="index.html" aria-label="Torna al portale"><img src="icon-192.png" alt=""></a>
+        <div class="testata-titolo">
+            <h1>Guida</h1>
+            <p>Come funziona Azimut.Arch</p>
+        </div>
+    </div>
+</header>
+<main class="contenuto" id="main">
+    <nav class="indice" aria-label="Capitoli">
+        <a class="chip" href="#portale">Il sito</a>
+        <a class="chip" href="#armadio">Armadio</a>
+        <a class="chip" href="#cambusa">Cambusa</a>
+    </nav>
+    <div id="guida"></div>
+    <p class="tenue piccolo">Qualcosa non è chiaro? Scrivi all'admin.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="common.js"></script>
+<script>
+    (async function () {
+        ui.montaFogliComuni();
+        await auth.init();
+        $('#guida').innerHTML = ['portale', 'armadio', 'cambusa'].map(p => `
+            <section class="capitolo" id="${p}">
+                <h2>${esc(AIUTO[p].titolo)}</h2>
+                ${aiuto.html(p, true)}
+                ${p !== 'portale' ? `<a class="btn btn-tenue" href="${p}.html">Vai a ${esc(AIUTO[p].titolo)}</a>` : ''}
+            </section>`).join('');
+        if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+    })();
+</script>
+</body>
+</html>
