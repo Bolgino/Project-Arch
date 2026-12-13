@@ -484,68 +484,105 @@ function renderRichieste() {
 // ---------- Modulo "Cosa serve?": cerca, scegli la quantità, invia ----------
 // state.richiesta: [{ chiave, oggetto_id | null, nome, qty }]
 const STEPPER_RICH = (chiave, q, nome) => `<div class="stepper attivo" role="group" aria-label="${esc(nome)}">
-    <button type="button" data-act="rich-qta" data-ref="${esc(chiave)}" data-val="-1" aria-label="Togli uno">${icon('meno')}</button>
+    <button type="button" data-act="rich-qta" data-ref="${esc(chiave)}" data-val="-1" aria-label="Togli uno">${icon(q > 1 ? 'meno' : 'cestino')}</button>
     <output aria-live="polite">${q}</output>
     <button type="button" data-act="rich-qta" data-ref="${esc(chiave)}" data-val="1" aria-label="Aggiungi uno">${icon('piu')}</button></div>`;
+const voceRichiesta = chiave => state.richiesta.find(v => v.chiave === chiave);
+
+// Una riga della ricerca: se è già nella richiesta mostra subito la quantità al suo posto
+function rigaRich(chiave, titolo, sotto, foto, extra = '') {
+    const v = voceRichiesta(chiave);
+    return `<div class="riga riga-rich ${v ? 'in-richiesta' : ''}" data-chiave="${esc(chiave)}">
+        ${foto}
+        <div class="riga-testo"><div class="riga-titolo">${titolo}</div><div class="riga-sotto">${sotto}</div>
+            ${v ? `<div class="aggiunto">${icon('spunta', 'ico-s')}Nella tua richiesta</div>` : ''}</div>
+        ${v ? STEPPER_RICH(chiave, v.qty, v.nome) : `<button class="btn btn-tenue btn-piccolo" type="button" ${extra}>${icon('piu', 'ico-s')}Aggiungi</button>`}
+    </div>`;
+}
+function rigaRichOggetto(o) {
+    const rich = richiestaAperta(o.id), tot = disp(o);
+    const sotto = [`<span class="${tot <= soglia(o) ? 'testo-basso' : ''}">${tot} nell'armadio</span>`];
+    if (rich) sotto.push(`già chiesti${rich.quantita ? ' ' + rich.quantita : ''}`);
+    const foto = o.foto_url ? `<img class="mini" src="${esc(o.foto_url)}" alt="">` : `<span class="mini mini-vuota"><span class="pallino ${catDi(o)}"></span></span>`;
+    return rigaRich(o.id, esc(o.nome), sotto.join(' · '), foto, `data-act="rich-aggiungi" data-ref="${o.id}"`);
+}
 
 function renderModuloRichiesta() {
     const testo = $('#rich-cerca').value.trim();
     const parole = norm(testo).split(/\s+/).filter(Boolean);
-    const scelti = new Set(state.richiesta.map(v => v.chiave));
-    const rigaOggetto = o => {
-        const rich = richiestaAperta(o.id), tot = disp(o);
-        const info = [`${tot} nell'armadio`];
-        if (rich) info.push(`già chiesti${rich.quantita ? ' ' + rich.quantita : ''}`);
-        return `<button class="riga" type="button" data-act="rich-aggiungi" data-ref="${o.id}">
-            ${o.foto_url ? `<img class="mini" src="${esc(o.foto_url)}" alt="">` : `<span class="pallino ${catDi(o)}" style="margin:0 10px"></span>`}
-            <span class="riga-testo"><span class="riga-titolo" style="display:block">${esc(o.nome)}</span>
-                <span class="riga-sotto ${tot <= soglia(o) ? 'testo-basso' : ''}">${info.join(' · ')}</span></span>
-            ${icon('piu')}</button>`;
-    };
     let html = '';
     if (parole.length) {
-        const trovati = state.oggetti.filter(o => !scelti.has(o.id) && corrisponde(o.nome, parole)).slice(0, 8);
-        html = `<div class="lista">${trovati.map(rigaOggetto).join('')}
-            ${testo.length >= 2 ? `<button class="riga" type="button" data-act="rich-libero">${icon('matita')}
-                <span class="riga-testo"><span class="riga-titolo" style="display:block">${trovati.length ? 'Non è questo?' : 'Non c\'è nell\'armadio'}</span>
-                <span class="riga-sotto">Chiedi «${esc(testo)}» come oggetto nuovo</span></span>${icon('piu')}</button>` : ''}</div>`;
+        const trovati = state.oggetti.filter(o => corrisponde(o.nome, parole)).slice(0, 12);
+        const chiaveLibera = 'testo:' + norm(testo);
+        html = `<div class="lista-titolo">${trovati.length ? `Trovati ${trovati.length}${trovati.length === 12 ? '+' : ''}` : 'Non c\'è nell\'armadio'}</div>
+            <div class="lista">${trovati.map(rigaRichOggetto).join('')}
+            ${testo.length >= 2 ? rigaRich(chiaveLibera, `«${esc(testo)}»`, trovati.length ? 'Non è nessuno di questi? Chiedilo come oggetto nuovo' : 'Chiedilo come oggetto nuovo',
+                `<span class="mini mini-vuota">${icon('matita', 'ico-s')}</span>`, 'data-act="rich-libero"') : ''}</div>`;
     } else {
-        // Suggerimenti: quello che sta finendo e nessuno ha ancora chiesto
-        const finendo = state.oggetti.filter(o => !scelti.has(o.id) && o.riordina !== false && disp(o) <= soglia(o) && !richiestaAperta(o.id) && !inArrivo().has(o.id))
+        // Senza ricerca: prima quello che hai già messo, poi i suggerimenti
+        const mie = state.richiesta.map(v => v.oggetto_id && state.mappa.get(v.oggetto_id)
+            ? rigaRichOggetto(state.mappa.get(v.oggetto_id))
+            : rigaRich(v.chiave, `«${esc(v.nome)}»`, 'Oggetto nuovo', `<span class="mini mini-vuota">${icon('matita', 'ico-s')}</span>`));
+        const finendo = state.oggetti.filter(o => !voceRichiesta(o.id) && o.riordina !== false && disp(o) <= soglia(o) && !richiestaAperta(o.id) && !inArrivo().has(o.id))
             .sort((a, b) => disp(a) - disp(b)).slice(0, 6);
-        if (finendo.length) html = `<div class="lista-titolo">Stanno finendo</div><div class="lista">${finendo.map(rigaOggetto).join('')}</div>`;
+        if (mie.length) html += `<div class="lista-titolo">Nella tua richiesta</div><div class="lista">${mie.join('')}</div>`;
+        if (finendo.length) html += `<div class="lista-titolo" style="margin-top:14px">Stanno finendo: ti servono?</div><div class="lista">${finendo.map(rigaRichOggetto).join('')}</div>`;
     }
-    $('#rich-risultati').innerHTML = html;
+    $('#rich-risultati').innerHTML = html ? `<div class="sezione" style="margin-top:14px">${html}</div>` : '';
+    renderBarraRichiesta();
+    if (ui.aperto('foglio-richiesta')) renderFoglioRichiesta();
+}
 
-    $('#rich-scelti').hidden = !state.richiesta.length;
-    $('#rich-fondo').hidden = !state.richiesta.length;
-    $('#rich-scelti-lista').innerHTML = state.richiesta.map(v => `<div class="riga">
+function renderBarraRichiesta() {
+    const n = state.richiesta.length, pezzi = state.richiesta.reduce((a, v) => a + v.qty, 0);
+    $('#barra-richiesta').classList.toggle('nascosta', !n || state.vista !== 'richieste');
+    $('#barra-rich-conta').textContent = pezzi;
+    $('#barra-rich-dettaglio').textContent = n === 1 ? `1 oggetto, ${fmt.pezzi(pezzi)}` : `${n} oggetti, ${fmt.pezzi(pezzi)}`;
+}
+
+function renderFoglioRichiesta() {
+    const el = $('#richiesta-righe');
+    if (!state.richiesta.length) {
+        el.innerHTML = `<div class="vuoto"><h3>La richiesta è vuota</h3><p>Cerca un oggetto e tocca "Aggiungi".</p></div>`;
+        $('#rich-invia').disabled = true; $('#rich-invia').textContent = 'Invia richiesta';
+        return;
+    }
+    el.innerHTML = `<div class="lista">${state.richiesta.map(v => `<div class="riga">
         <div class="riga-testo"><div class="riga-titolo">${esc(v.nome)}</div>${v.oggetto_id ? '' : '<div class="riga-sotto">Oggetto nuovo</div>'}</div>
-        ${STEPPER_RICH(v.chiave, v.qty, v.nome)}</div>`).join('');
-    const tot = state.richiesta.reduce((a, v) => a + v.qty, 0);
-    $('#rich-invia').textContent = `Invia richiesta (${fmt.pezzi(tot)})`;
+        ${STEPPER_RICH(v.chiave, v.qty, v.nome)}</div>`).join('')}</div>`;
+    const pezzi = state.richiesta.reduce((a, v) => a + v.qty, 0);
+    $('#rich-invia').disabled = false;
+    $('#rich-invia').textContent = `Invia richiesta (${fmt.pezzi(pezzi)})`;
 }
 
 function aggiungiARichiesta(voce) {
-    if (!state.richiesta.some(v => v.chiave === voce.chiave)) state.richiesta.push(voce);
+    if (!voceRichiesta(voce.chiave)) state.richiesta.push(voce);
     store.set('richiesta', state.richiesta);
-    $('#rich-cerca').value = '';
     renderModuloRichiesta();
-    if (!$('#rich-nome').value) $('#rich-nome').value = store.get('nome', '') || auth.nome || '';
+    // Un lampo sulla riga appena aggiunta, così si vede che è entrata
+    const riga = $(`#rich-risultati .riga-rich[data-chiave="${CSS.escape(voce.chiave)}"]`);
+    if (riga) { riga.classList.add('appena'); setTimeout(() => riga.classList.remove('appena'), 900); }
 }
 
 async function inviaRichiesta(e) {
     e.preventDefault();
     if (!state.richiesta.length) return;
     const nome = $('#rich-nome').value.trim(), note = $('#rich-note').value.trim();
-    if (!nome) { $('#rich-nome').focus(); return ui.toast('Scrivi chi sei', 'errore'); }
+    if (!nome) { $('#rich-nome').focus(); return; }
     store.set('nome', nome);
     const voci = state.richiesta.slice();
     if (!await mandaRichiesta(voci, nome, note)) return;
     state.richiesta = []; store.set('richiesta', []);
-    $('#rich-note').value = '';
+    $('#rich-note').value = ''; $('#rich-cerca').value = '';
     renderModuloRichiesta();
-    ui.toast('Richiesta inviata');
+    ui.chiudi();
+    $('#esito-corpo').innerHTML = `
+        <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
+            <span class="etichetta ok" style="padding:8px">${icon('spunta')}</span>
+            <div><h2 id="esito-titolo">Richiesta inviata</h2><p class="tenue">L'admin la mette nel prossimo ordine. La trovi in "Già richiesti".</p></div>
+        </div>
+        <div class="lista">${voci.map(v => `<div class="riga"><div class="riga-testo"><div class="riga-titolo">${esc(v.nome)}</div></div><div class="riga-num">${v.qty}</div></div>`).join('')}</div>`;
+    ui.apri('foglio-esito');
 }
 
 // =====================================================================
@@ -558,6 +595,7 @@ function nav(vista) {
     $$('.nav-voce').forEach(b => b.dataset.vista === vista ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
     try { history.replaceState(history.state, '', vista === 'negozio' ? location.pathname : '#' + vista); } catch { /* ignora */ }
     renderBarra();
+    renderBarraRichiesta();
     if (vista === 'admin') renderAdmin();
     window.scrollTo({ top: 0 });
 }
@@ -1094,6 +1132,15 @@ function collegaEventi() {
             if (v.qty < 1) state.richiesta = state.richiesta.filter(x => x !== v);
             v.qty = Math.min(v.qty, 9999);
             store.set('richiesta', state.richiesta); renderModuloRichiesta();
+        },
+        'apri-richiesta': () => {
+            renderFoglioRichiesta();
+            if (!$('#rich-nome').value) $('#rich-nome').value = store.get('nome', '') || auth.nome || '';
+            ui.apri('foglio-richiesta');
+        },
+        'svuota-richiesta': async () => {
+            if (!state.richiesta.length || !await ui.chiedi({ titolo: 'Svuotare la richiesta?', ok: 'Svuota', pericolo: true })) return;
+            state.richiesta = []; store.set('richiesta', []); renderModuloRichiesta(); ui.chiudi();
         },
         categoria: el => { state.filtro.categoria = el.dataset.cat; renderNegozio(); },
         'apri-zaino': () => { renderZaino(); $('#zaino-nome').value = store.get('nome', ''); $('#zaino-errore').hidden = true; ui.apri('foglio-zaino'); },

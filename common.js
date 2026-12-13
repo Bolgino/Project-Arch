@@ -535,7 +535,7 @@ const AIUTO = {
                 ['Non vedo un distintivo', 'Forse è finito: accendi <b>Mostra anche gli esauriti</b> e tocca <b>Serve!</b> per dire quanti ne servono.']
             ] },
             { per: 'tutti', titolo: 'Richieste', voci: [
-                ['Come chiedo del materiale?', 'Due modi. Dalla schermata principale: tocca l\'oggetto, scegli quanti ne servono e tocca <b>Richiedi</b>. Oppure vai in <b>Richieste</b>, cerca gli oggetti, aggiungili con <b>+</b> e scegli le quantità: puoi chiederne tanti insieme e mandare una richiesta sola.'],
+                ['Come chiedo del materiale?', 'Due modi. Dalla schermata principale: tocca l\'oggetto, scegli quanti ne servono e tocca <b>Richiedi</b>. Oppure vai in <b>Richieste</b>, cerca l\'oggetto e tocca <b>Aggiungi</b>: la riga diventa verde e puoi scegliere i pezzi con <b>−</b> e <b>+</b>. Puoi aggiungere tanti oggetti; quando hai finito tocca <b>Invia</b> nella barra scura in basso.'],
                 ['Posso chiedere una cosa che non è finita?', 'Sì: puoi chiedere qualsiasi oggetto, anche se ce ne sono ancora. Sotto la ricerca trovi anche quelli che <b>stanno finendo</b>.'],
                 ['E se l\'oggetto non è nell\'elenco?', 'Scrivilo nella ricerca e tocca <b>Chiedi «…» come oggetto nuovo</b>.'],
                 ['Qualcuno l\'ha già chiesto', 'Nessun problema: i tuoi pezzi si sommano alla richiesta che c\'è già, col tuo nome accanto.'],
