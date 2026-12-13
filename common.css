@@ -421,3 +421,11 @@ button.riga { width: 100%; text-align: left; background: none; border-left: 0; b
 .aiuto-voce summary::after { content: "+"; position: absolute; right: 14px; font-size: 22px; font-weight: 400; color: var(--grigio); }
 .aiuto-voce[open] summary::after { content: "−"; }
 .aiuto-voce p { padding: 0 14px 14px; margin: 0; color: var(--inchiostro); }
+
+/* ---------- Armadio: dettaglio oggetto e richieste ---------- */
+#gruppi .scheda { cursor: pointer; }
+.dett-foto { width: 96px; height: 96px; flex: none; display: flex; align-items: center; justify-content: center; background: #fff; border: 1px solid var(--linea); border-radius: 12px; overflow: hidden; }
+.dett-foto img { width: 100%; height: 100%; object-fit: contain; padding: 6px; }
+.dett-foto .ico { width: 36px; height: 36px; color: var(--linea-forte); }
+.testo-basso { color: var(--fuoco-scuro); font-weight: 600; }
+#rich-risultati .lista-titolo { margin-top: 4px; }

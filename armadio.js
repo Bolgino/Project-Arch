@@ -11,6 +11,7 @@ const state = {
     oggetti: [], mappa: new Map(),
     kit: [], compPerKit: new Map(),
     richieste: [], ordini: [],
+    richiesta: store.get('richiesta', []),
     movimenti: null,                                   // caricati solo per l'admin
     zaino: store.get('zaino', []),                     // [{ tipo: 'item' | 'kit', id, qty }]
     filtro: { testo: '', categoria: 'tutte', esauriti: store.get('mostra_esauriti', false) },
@@ -122,6 +123,7 @@ function renderTutto() {
     renderSottotitolo();
     renderNegozio();
     renderRichieste();
+    renderModuloRichiesta();
     renderBarra();
     if (ui.aperto('foglio-zaino')) renderZaino();
     if (state.vista === 'admin') renderAdmin();
@@ -202,8 +204,8 @@ function aggiornaSchede(ris = riservati()) {
             const rich = richiestaAperta(o.id);
             html = `<div class="disp zero"><b>0</b>${arrivo.has(o.id) ? 'in arrivo' : 'esaurito'}</div>` +
                 (arrivo.has(o.id) ? `<span class="etichetta accento">${icon('camion', 'ico-s')}Ordinato</span>`
-                    : rich ? `<button class="btn btn-piccolo" disabled type="button">${icon('spunta', 'ico-s')}Già segnalato</button>`
-                    : `<button class="btn btn-piccolo btn-largo" data-act="serve" data-ref="${o.id}" type="button">${icon('bandiera', 'ico-s')}Serve!</button>`);
+                    : rich ? `<button class="btn btn-piccolo btn-largo" data-act="dettaglio" data-ref="${o.id}" type="button">${icon('spunta', 'ico-s')}Richiesto${rich.quantita ? ` (${rich.quantita})` : ''}</button>`
+                    : `<button class="btn btn-piccolo btn-largo" data-act="dettaglio" data-ref="${o.id}" type="button">${icon('bandiera', 'ico-s')}Serve!</button>`);
         } else if (q > 0) {
             html = `<div class="disp ${r <= 0 ? 'zero' : ''}"><b>${r}</b>${r === 1 ? 'rimasto' : 'rimasti'}</div>` + stepper('item', o.id, q, r > 0, o.nome);
         } else {
@@ -265,6 +267,7 @@ function aggiungi(tipo, id, delta) {
 
 function aggiornaDopoZaino() {
     const ris = riservati();
+    if (ui.aperto('foglio-dettaglio')) renderDettaglio();
     aggiornaSchede(ris);
     for (const el of $$('#kit-lista .kit')) {
         const k = state.kit.find(x => x.id === el.dataset.kit);
@@ -368,39 +371,89 @@ async function preleva(e) {
     await caricaDati();
 }
 
-// ---------- "Serve!" ----------
-let serveId = null;
-async function serve(id) {
-    serveId = id;
-    const nome = store.get('nome', '');
-    if (nome) return inviaServe(nome);
+// ---------- Dettaglio oggetto: prendi o richiedi ----------
+// Si apre toccando la scheda di un oggetto (o "Serve!" sugli esauriti)
+let dettId = null, dettQta = 1;
+function apriDettaglio(id) {
     const o = state.mappa.get(id);
-    $('#serve-oggetto').textContent = o.nome;
-    $('#serve-nome').value = '';
-    ui.apri('foglio-serve');
-}
-async function inviaServe(nome) {
-    const o = state.mappa.get(serveId);
     if (!o) return;
-    ui.carica(true);
-    const { error } = await sb.from('richieste').insert([{ oggetto: o.nome, oggetto_id: o.id, richiedente: nome || null, tipo: 'armadio' }]);
-    ui.carica(false);
-    if (error && error.code !== '23505') return ui.toast(errMsg(error), 'errore');
-    // 23505 = era già stato segnalato: niente email doppia
-    if (!error) notifica(`Armadio: serve ${o.nome}`, `<p><b>${esc(nome || 'Qualcuno')}</b> ha segnalato che serve: <b>${esc(o.nome)}</b> (esaurito).</p>`);
-    if (ui.aperto('foglio-serve')) ui.chiudi();
-    ui.toast(`Segnalato: ${o._corto}`);
-    await ricaricaRichieste();
+    if (dettId !== id) dettQta = Math.max(1, soglia(o) * 2 - disp(o));
+    dettId = id;
+    renderDettaglio();
+    if (!ui.aperto('foglio-dettaglio')) ui.apri('foglio-dettaglio');
+}
+function renderDettaglio() {
+    const o = state.mappa.get(dettId);
+    if (!o) return;
+    const r = rimasti(o, riservati()), tot = disp(o), q = qtaZaino('item', o.id);
+    const arrivo = inArrivo().get(o.id) || 0, rich = richiestaAperta(o.id);
+    $('#dett-titolo').textContent = o._corto;
+    $('#dett-corpo').innerHTML = `
+        <div style="display:flex;gap:14px;align-items:center;margin-bottom:14px">
+            <div class="dett-foto">${o.foto_url ? `<img src="${esc(o.foto_url)}" alt="">` : icon('foto')}</div>
+            <div><div class="scheda-gruppo" style="margin-bottom:4px"><span class="pallino ${catDi(o)}"></span>${CATEGORIE[catDi(o)]}</div>
+                <div style="font-weight:700;margin-bottom:6px">${esc(o.nome)}</div>
+                <div class="disp ${tot <= 0 ? 'zero' : tot <= soglia(o) ? 'basso' : ''}"><b>${tot}</b>${tot === 1 ? 'nell\'armadio' : 'nell\'armadio'}</div></div>
+        </div>
+        ${arrivo ? `<p class="avviso info" style="margin-bottom:10px">${icon('camion')}<span>Già ordinati ${fmt.pezzi(arrivo)}: stanno arrivando.</span></p>` : ''}
+        ${rich ? `<p class="avviso" style="margin-bottom:10px">${icon('bandiera')}<span>Già richiesto${rich.quantita ? `: ${fmt.pezzi(rich.quantita)}` : ''}${rich.richiedente ? `, da ${esc(rich.richiedente)}` : ''}. Se ne servono altri, aggiungili qui sotto.</span></p>` : ''}
+        ${tot > 0 ? `<div class="riquadro" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <div><b>Prendi adesso</b><div class="tenue piccolo">${r} ${r === 1 ? 'disponibile' : 'disponibili'}</div></div>
+            ${q > 0 ? stepper('item', o.id, q, r > 0, o.nome)
+                : `<button class="btn btn-tenue" data-act="piu" data-tipo="item" data-ref="${o.id}" type="button" ${r > 0 ? '' : 'disabled'}>${icon('piu', 'ico-s')}Nello zaino</button>`}
+        </div>` : ''}
+        <form class="riquadro" id="form-dettaglio">
+            <b>Richiedi per il prossimo ordine</b>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 12px">
+                <span class="tenue">Quanti ne servono?</span>
+                <div class="stepper attivo">
+                    <button type="button" data-act="dett-qta" data-val="-1" aria-label="Togli uno">${icon('meno')}</button>
+                    <output aria-live="polite">${dettQta}</output>
+                    <button type="button" data-act="dett-qta" data-val="1" aria-label="Aggiungi uno">${icon('piu')}</button></div>
+            </div>
+            <label class="campo"><span>Chi sei</span><input id="dett-nome" maxlength="60" placeholder="Es. Akela" autocomplete="name" value="${esc(store.get('nome', '') || auth.nome || '')}" required></label>
+            <button class="btn btn-primario btn-grande btn-largo" type="submit">${icon('bandiera', 'ico-s')}Richiedi ${fmt.pezzi(dettQta)}</button>
+        </form>
+        ${auth.admin ? `<button class="btn btn-testo btn-largo" style="margin-top:8px" data-act="modifica-oggetto" data-ref="${o.id}" type="button">${icon('matita', 'ico-s')}Modifica oggetto</button>` : ''}`;
+}
+async function inviaDettaglio(e) {
+    e.preventDefault();
+    const o = state.mappa.get(dettId), nome = $('#dett-nome').value.trim();
+    if (!o || !nome) return;
+    store.set('nome', nome);
+    const ok = await mandaRichiesta([{ oggetto_id: o.id, qty: dettQta, nome: o.nome }], nome, '');
+    if (!ok) return;
+    ui.chiudi();
+    ui.toast(`Richiesti ${fmt.pezzi(dettQta)}: ${o._corto}`);
 }
 
 // =====================================================================
 // Richieste
 // =====================================================================
+// Manda una richiesta (una o più voci) e avvisa l'admin. Torna true se è andata.
+async function mandaRichiesta(voci, nome, note) {
+    ui.carica(true);
+    const { error } = await sb.rpc('richiedi_armadio', {
+        p_voci: voci.map(v => v.oggetto_id ? { oggetto_id: v.oggetto_id, qty: v.qty } : { oggetto: v.nome, qty: v.qty }),
+        p_richiedente: nome || null, p_note: note || null
+    });
+    ui.carica(false);
+    if (error) { ui.toast(errMsg(error), 'errore'); return false; }
+    const elenco = voci.map(v => `<li>${v.qty} × ${esc(v.nome)}${v.oggetto_id ? '' : ' <i>(non è nell\'armadio)</i>'}</li>`).join('');
+    notifica(voci.length === 1 ? `Armadio: richiesti ${v0(voci)}` : `Armadio: richiesta di ${voci.length} oggetti`,
+        `<p><b>${esc(nome || 'Qualcuno')}</b> ha chiesto:</p><ul>${elenco}</ul>${note ? `<p>Note: ${esc(note)}</p>` : ''}`);
+    await ricaricaRichieste();
+    return true;
+}
+const v0 = voci => `${voci[0].qty} × ${voci[0].nome}`;
+
 async function ricaricaRichieste() {
     const { data } = await sb.from('richieste').select('*').order('created_at', { ascending: false }).limit(200);
     state.richieste = (data || []).filter(x => !x.tipo || x.tipo === 'armadio');
     renderRichieste();
+    renderModuloRichiesta();
     aggiornaSchede();
+    if (ui.aperto('foglio-dettaglio')) renderDettaglio();
     if (state.vista === 'admin' && state.tab === 'ordine') renderAdmin();
 }
 
@@ -415,30 +468,84 @@ function renderRichieste() {
         const chi = r.richiedente ? `Chiesto da ${esc(r.richiedente)}, ${fmt.quando(r.created_at)}` : `Chiesto ${fmt.quando(r.created_at)}`;
         return `<div class="riga ${aperta ? '' : 'fatta'}">
             ${o?.foto_url ? `<img class="mini" src="${esc(o.foto_url)}" alt="">` : icon('bandiera')}
-            <div class="riga-testo"><div class="riga-titolo">${esc(r.oggetto)}</div><div class="riga-sotto">${chi}</div></div>
+            <div class="riga-testo"><div class="riga-titolo">${r.quantita ? `${r.quantita} × ` : ''}${esc(r.oggetto)}</div>
+                <div class="riga-sotto">${chi}${o ? '' : ' · non è nell\'armadio'}</div>
+                ${r.note ? `<div class="riga-sotto">${esc(r.note)}</div>` : ''}</div>
             ${auth.admin ? `<div class="riga-azioni">
                 ${aperta ? `<button class="btn btn-icona btn-tenue" data-act="richiesta-fatta" data-ref="${r.id}" aria-label="Segna come preso" type="button">${icon('spunta')}</button>` : ''}
                 <button class="btn btn-icona" data-act="richiesta-elimina" data-ref="${r.id}" aria-label="Elimina richiesta" type="button">${icon('cestino')}</button></div>` : ''}
         </div>`;
     };
     $('#richieste-aperte').innerHTML = aperte.length ? `<div class="lista">${aperte.map(r => riga(r, true)).join('')}</div>`
-        : `<div class="vuoto"><h3>Non manca niente</h3><p>Quando qualcuno segnala che serve qualcosa, compare qui.</p></div>`;
+        : `<div class="vuoto"><h3>Non manca niente</h3><p>Quando qualcuno chiede qualcosa, compare qui.</p></div>`;
     $('#richieste-chiuse').innerHTML = chiuse.length ? `<div class="lista">${chiuse.map(r => riga(r, false)).join('')}</div>` : `<p class="tenue">Ancora niente.</p>`;
+}
+
+// ---------- Modulo "Cosa serve?": cerca, scegli la quantità, invia ----------
+// state.richiesta: [{ chiave, oggetto_id | null, nome, qty }]
+const STEPPER_RICH = (chiave, q, nome) => `<div class="stepper attivo" role="group" aria-label="${esc(nome)}">
+    <button type="button" data-act="rich-qta" data-ref="${esc(chiave)}" data-val="-1" aria-label="Togli uno">${icon('meno')}</button>
+    <output aria-live="polite">${q}</output>
+    <button type="button" data-act="rich-qta" data-ref="${esc(chiave)}" data-val="1" aria-label="Aggiungi uno">${icon('piu')}</button></div>`;
+
+function renderModuloRichiesta() {
+    const testo = $('#rich-cerca').value.trim();
+    const parole = norm(testo).split(/\s+/).filter(Boolean);
+    const scelti = new Set(state.richiesta.map(v => v.chiave));
+    const rigaOggetto = o => {
+        const rich = richiestaAperta(o.id), tot = disp(o);
+        const info = [`${tot} nell'armadio`];
+        if (rich) info.push(`già chiesti${rich.quantita ? ' ' + rich.quantita : ''}`);
+        return `<button class="riga" type="button" data-act="rich-aggiungi" data-ref="${o.id}">
+            ${o.foto_url ? `<img class="mini" src="${esc(o.foto_url)}" alt="">` : `<span class="pallino ${catDi(o)}" style="margin:0 10px"></span>`}
+            <span class="riga-testo"><span class="riga-titolo" style="display:block">${esc(o.nome)}</span>
+                <span class="riga-sotto ${tot <= soglia(o) ? 'testo-basso' : ''}">${info.join(' · ')}</span></span>
+            ${icon('piu')}</button>`;
+    };
+    let html = '';
+    if (parole.length) {
+        const trovati = state.oggetti.filter(o => !scelti.has(o.id) && corrisponde(o.nome, parole)).slice(0, 8);
+        html = `<div class="lista">${trovati.map(rigaOggetto).join('')}
+            ${testo.length >= 2 ? `<button class="riga" type="button" data-act="rich-libero">${icon('matita')}
+                <span class="riga-testo"><span class="riga-titolo" style="display:block">${trovati.length ? 'Non è questo?' : 'Non c\'è nell\'armadio'}</span>
+                <span class="riga-sotto">Chiedi «${esc(testo)}» come oggetto nuovo</span></span>${icon('piu')}</button>` : ''}</div>`;
+    } else {
+        // Suggerimenti: quello che sta finendo e nessuno ha ancora chiesto
+        const finendo = state.oggetti.filter(o => !scelti.has(o.id) && o.riordina !== false && disp(o) <= soglia(o) && !richiestaAperta(o.id) && !inArrivo().has(o.id))
+            .sort((a, b) => disp(a) - disp(b)).slice(0, 6);
+        if (finendo.length) html = `<div class="lista-titolo">Stanno finendo</div><div class="lista">${finendo.map(rigaOggetto).join('')}</div>`;
+    }
+    $('#rich-risultati').innerHTML = html;
+
+    $('#rich-scelti').hidden = !state.richiesta.length;
+    $('#rich-fondo').hidden = !state.richiesta.length;
+    $('#rich-scelti-lista').innerHTML = state.richiesta.map(v => `<div class="riga">
+        <div class="riga-testo"><div class="riga-titolo">${esc(v.nome)}</div>${v.oggetto_id ? '' : '<div class="riga-sotto">Oggetto nuovo</div>'}</div>
+        ${STEPPER_RICH(v.chiave, v.qty, v.nome)}</div>`).join('');
+    const tot = state.richiesta.reduce((a, v) => a + v.qty, 0);
+    $('#rich-invia').textContent = `Invia richiesta (${fmt.pezzi(tot)})`;
+}
+
+function aggiungiARichiesta(voce) {
+    if (!state.richiesta.some(v => v.chiave === voce.chiave)) state.richiesta.push(voce);
+    store.set('richiesta', state.richiesta);
+    $('#rich-cerca').value = '';
+    renderModuloRichiesta();
+    if (!$('#rich-nome').value) $('#rich-nome').value = store.get('nome', '') || auth.nome || '';
 }
 
 async function inviaRichiesta(e) {
     e.preventDefault();
-    const oggetto = $('#rich-oggetto').value.trim(), nome = $('#rich-nome').value.trim();
-    if (!oggetto) return;
-    if (nome) store.set('nome', nome);
-    ui.carica(true);
-    const { error } = await sb.from('richieste').insert([{ oggetto, richiedente: nome || null, tipo: 'armadio' }]);
-    ui.carica(false);
-    if (error) return ui.toast(errMsg(error), 'errore');
-    notifica('Armadio: nuova richiesta', `<p><b>${esc(nome || 'Qualcuno')}</b> ha chiesto: <b>${esc(oggetto)}</b></p>`);
-    $('#rich-oggetto').value = '';
+    if (!state.richiesta.length) return;
+    const nome = $('#rich-nome').value.trim(), note = $('#rich-note').value.trim();
+    if (!nome) { $('#rich-nome').focus(); return ui.toast('Scrivi chi sei', 'errore'); }
+    store.set('nome', nome);
+    const voci = state.richiesta.slice();
+    if (!await mandaRichiesta(voci, nome, note)) return;
+    state.richiesta = []; store.set('richiesta', []);
+    $('#rich-note').value = '';
+    renderModuloRichiesta();
     ui.toast('Richiesta inviata');
-    await ricaricaRichieste();
 }
 
 // =====================================================================
@@ -508,11 +615,13 @@ function renderInventarioLista() {
         </button>`).join('') : `<div class="vuoto"><p>Nessun oggetto.</p></div>`;
 }
 
-function apriOggetto(id) {
+let richiestaDaCollegare = null;
+function apriOggetto(id, daRichiesta = null) {
+    richiestaDaCollegare = daRichiesta?.id || null;
     const o = id ? state.mappa.get(id) : null;
     $('#oggetto-titolo').textContent = o ? 'Modifica oggetto' : 'Nuovo oggetto';
     $('#ogg-id').value = o?.id || '';
-    $('#ogg-nome').value = o?.nome || '';
+    $('#ogg-nome').value = o?.nome || daRichiesta?.oggetto || '';
     $('#ogg-categoria').value = o ? catDi(o) : 'EG';
     $('#ogg-qta').value = o ? disp(o) : 0;
     $('#ogg-soglia').value = o ? soglia(o) : 2;
@@ -547,7 +656,12 @@ async function salvaOggetto(e) {
         if (up.error) { ui.carica(false); err.textContent = 'Foto non caricata: ' + errMsg(up.error); err.hidden = false; return; }
         dati.foto_url = sb.storage.from(CONFIG.bucket).getPublicUrl(nomeFile).data.publicUrl;
     }
-    const res = id ? await sb.from('oggetti').update(dati).eq('id', id) : await sb.from('oggetti').insert([dati]);
+    const res = id ? await sb.from('oggetti').update(dati).eq('id', id) : await sb.from('oggetti').insert([dati]).select('id').single();
+    if (!res.error && !id && richiestaDaCollegare) {
+        // L'oggetto nasce da una richiesta scritta a mano: la richiesta ora punta all'oggetto e finisce nell'ordine
+        await sb.from('richieste').update({ oggetto_id: res.data.id, oggetto: dati.nome }).eq('id', richiestaDaCollegare);
+    }
+    richiestaDaCollegare = null;
     if (!res.error && vecchio && disp(vecchio) !== dati.quantita_disponibile) {
         const delta = dati.quantita_disponibile - disp(vecchio);
         await sb.from('movimenti_armadio').insert([{ utente: 'Admin', tipo: 'rettifica', dettagli: `Correzione: ${dati.nome} da ${disp(vecchio)} a ${dati.quantita_disponibile}`,
@@ -599,10 +713,11 @@ function proposteOrdine() {
         if (!daProporre && !extra) continue;
         const usati = consumo.get(o.id) || 0;
         const obiettivo = Math.max(soglia(o) * 2, usati, 1);
-        const proposta = Math.max(1, obiettivo - disp(o));
+        const chiesti = Number(richiesti.get(o.id)?.quantita || 0);
+        const proposta = Math.max(1, obiettivo - disp(o), chiesti);
         const motivi = [];
         motivi.push(disp(o) <= 0 ? 'Esaurito' : `Ne restano ${disp(o)}`);
-        if (richiesti.has(o.id)) motivi.push(richiesti.get(o.id).richiedente ? `chiesto da ${richiesti.get(o.id).richiedente}` : 'richiesto');
+        if (richiesti.has(o.id)) { const r = richiesti.get(o.id); motivi.push(`${chiesti ? `chiesti ${chiesti}` : 'richiesto'}${r.richiedente ? ` da ${r.richiedente}` : ''}`); }
         if (usati) motivi.push(`usati ${usati} nell'ultimo anno`);
         if (extra) motivi.push('aggiunto a mano');
         const q = state.bozza[o.id] ?? (extra ? state.bozza['extra:' + o.id] : proposta);
@@ -610,6 +725,8 @@ function proposteOrdine() {
     }
     return righe;
 }
+// Richieste aperte di cose che non sono (ancora) oggetti dell'armadio
+const richiesteLibere = () => state.richieste.filter(r => !r.completato && !r.oggetto_id);
 function salvaBozza() { store.set('bozza_ordine', state.bozza); }
 
 function testoOrdine(righe) {
@@ -617,14 +734,16 @@ function testoOrdine(righe) {
     const tot = dentro.reduce((a, r) => a + r.q, 0);
     return `Ordine materiale – Azimut.Arch\n${new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}\n\n` +
         dentro.map(r => `• ${r.q} × ${r.o.nome}${r.o.codice_fornitore ? ` (cod. ${r.o.codice_fornitore})` : ''}`).join('\n') +
-        `\n\nTotale: ${fmt.pezzi(tot)}`;
+        richiesteLibere().map(r => `\n• ${r.quantita || 1} × ${r.oggetto}`).join('') +
+        `\n\nTotale: ${fmt.pezzi(tot + richiesteLibere().reduce((a, r) => a + (r.quantita || 1), 0))}`;
 }
 
 function renderOrdine(corpo) {
     const inviati = state.ordini.filter(o => o.stato === 'inviato');
     const righe = proposteOrdine();
     const dentro = righe.filter(r => r.q > 0);
-    const tot = dentro.reduce((a, r) => a + r.q, 0);
+    const liberi = richiesteLibere();
+    const tot = dentro.reduce((a, r) => a + r.q, 0) + liberi.reduce((a, r) => a + (r.quantita || 1), 0);
     const perCat = new Map();
     for (const r of righe) { const c = catDi(r.o); if (!perCat.has(c)) perCat.set(c, []); perCat.get(c).push(r); }
 
@@ -658,7 +777,13 @@ function renderOrdine(corpo) {
     corpo.innerHTML = `${htmlInviati}
         <div class="sezione-testa"><h2>Prossimo ordine</h2><span class="conta">${fmt.pezzi(tot)}</span></div>
         <p class="tenue" style="margin-bottom:12px">Ho messo quello che è esaurito, sotto soglia o richiesto. Cambia le quantità e manda la lista al Centro Forniture.</p>
-        ${righe.length ? `<div class="lista">${gruppi}</div>` : `<div class="vuoto"><h3>Non serve ordinare niente</h3><p>Tutto è sopra la soglia di avviso.</p></div>`}
+        ${righe.length ? `<div class="lista">${gruppi}</div>` : liberi.length ? '' : `<div class="vuoto"><h3>Non serve ordinare niente</h3><p>Tutto è sopra la soglia di avviso.</p></div>`}
+        ${liberi.length ? `<div class="lista" style="margin-top:12px"><div class="lista-titolo">Chiesti ma non sono nell'armadio</div>
+            ${liberi.map(r => `<div class="riga">
+                <div class="riga-testo"><div class="riga-titolo">${r.quantita || 1} × ${esc(r.oggetto)}</div>
+                    <div class="riga-sotto">${r.richiedente ? `Chiesto da ${esc(r.richiedente)}` : 'Richiesto'}${r.note ? ` · ${esc(r.note)}` : ''}. Va nel testo dell'ordine così com'è.</div>
+                    <button class="btn btn-testo btn-piccolo" style="padding:0;min-height:30px" data-act="crea-da-richiesta" data-ref="${r.id}" type="button">Crealo nell'armadio</button></div>
+            </div>`).join('')}</div>` : ''}
         <div class="riquadro" style="margin-top:14px">
             <label class="campo" style="margin-bottom:8px"><span>Aggiungi altro all'ordine</span>
                 <div class="cerca">${icon('cerca')}<input class="input" type="search" id="ordine-cerca" placeholder="Cerca un oggetto" autocomplete="off"></div></label>
@@ -679,9 +804,11 @@ function stepperOrdine(id, q) {
 
 async function inviaOrdine() {
     const righe = proposteOrdine().filter(r => r.q > 0);
-    if (!righe.length) return;
+    const liberi = richiesteLibere().length;
+    if (!righe.length) return ui.toast(liberi ? 'Nell\'ordine ci sono solo oggetti nuovi: creali nell\'armadio con "Crealo nell\'armadio"' : 'Niente da ordinare', 'errore');
     const ok = await ui.chiedi({ titolo: 'Ordine inviato?', ok: 'Sì, è inviato',
-        testo: `Segno come ordinati ${fmt.pezzi(righe.reduce((a, r) => a + r.q, 0))}. Quando arriva il pacco tocca "È arrivato" e li carico nell'armadio.` });
+        testo: `Segno come ordinati ${fmt.pezzi(righe.reduce((a, r) => a + r.q, 0))}. Quando arriva il pacco tocca "È arrivato" e li carico nell'armadio.` +
+            (liberi ? ` Le richieste di oggetti che non sono nell'armadio restano aperte: quando arrivano, crea l'oggetto e segna la richiesta come fatta.` : '') });
     if (!ok) return;
     ui.carica(true);
     const { error } = await sb.from('ordini_forniture').insert([{ stato: 'inviato', inviato_il: new Date().toISOString(),
@@ -957,14 +1084,24 @@ function collegaEventi() {
         piu: el => aggiungi(el.dataset.tipo, el.dataset.ref, 1),
         meno: el => aggiungi(el.dataset.tipo, el.dataset.ref, -1),
         'kit-parziale': el => prendiPezziKit(el.dataset.ref),
-        serve: el => serve(el.dataset.ref),
+        dettaglio: el => apriDettaglio(el.dataset.ref),
+        'dett-qta': el => { dettQta = Math.min(9999, Math.max(1, dettQta + Number(el.dataset.val))); renderDettaglio(); },
+        'rich-aggiungi': el => { const o = state.mappa.get(el.dataset.ref); if (o) aggiungiARichiesta({ chiave: o.id, oggetto_id: o.id, nome: o.nome, qty: 1 }); },
+        'rich-libero': () => { const t = $('#rich-cerca').value.trim().slice(0, 200); if (t) aggiungiARichiesta({ chiave: 'testo:' + norm(t), oggetto_id: null, nome: t, qty: 1 }); },
+        'rich-qta': el => {
+            const v = state.richiesta.find(x => x.chiave === el.dataset.ref); if (!v) return;
+            v.qty += Number(el.dataset.val);
+            if (v.qty < 1) state.richiesta = state.richiesta.filter(x => x !== v);
+            v.qty = Math.min(v.qty, 9999);
+            store.set('richiesta', state.richiesta); renderModuloRichiesta();
+        },
         categoria: el => { state.filtro.categoria = el.dataset.cat; renderNegozio(); },
         'apri-zaino': () => { renderZaino(); $('#zaino-nome').value = store.get('nome', ''); $('#zaino-errore').hidden = true; ui.apri('foglio-zaino'); },
         'svuota-zaino': async () => {
             if (!state.zaino.length || !await ui.chiedi({ titolo: 'Svuotare lo zaino?', ok: 'Svuota', pericolo: true })) return;
             state.zaino = []; salvaZaino(); aggiornaDopoZaino();
         },
-        'vai-richieste': () => { $('#rich-oggetto').value = state.filtro.testo; nav('richieste'); $('#rich-oggetto').focus(); },
+        'vai-richieste': () => { $('#rich-cerca').value = state.filtro.testo; nav('richieste'); renderModuloRichiesta(); $('#rich-cerca').focus(); },
         'richiesta-fatta': async el => { const { error } = await sb.from('richieste').update({ completato: true }).eq('id', el.dataset.ref); if (error) ui.toast(errMsg(error), 'errore'); await ricaricaRichieste(); },
         'richiesta-elimina': async el => {
             if (!await ui.chiedi({ titolo: 'Eliminare la richiesta?', ok: 'Elimina', pericolo: true })) return;
@@ -973,6 +1110,7 @@ function collegaEventi() {
         // admin
         'inv-filtro': el => { state.inv.filtro = el.dataset.ref; renderAdmin(); },
         'nuovo-oggetto': () => apriOggetto(null),
+        'crea-da-richiesta': el => apriOggetto(null, state.richieste.find(r => String(r.id) === el.dataset.ref)),
         'modifica-oggetto': el => apriOggetto(el.dataset.ref),
         'elimina-oggetto': () => eliminaOggetto(),
         'ordine-qta': el => { state.bozza[el.dataset.ref] = Number(el.dataset.val); salvaBozza(); renderAdmin(); },
@@ -1031,7 +1169,15 @@ function collegaEventi() {
 
     $('#form-preleva').addEventListener('submit', preleva);
     $('#form-richiesta').addEventListener('submit', inviaRichiesta);
-    $('#form-serve').addEventListener('submit', e => { e.preventDefault(); const n = $('#serve-nome').value.trim(); if (n) store.set('nome', n); inviaServe(n); });
+    $('#rich-cerca').addEventListener('input', debounce(renderModuloRichiesta, 150));
+    $('#rich-cerca').addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+    document.addEventListener('submit', e => { if (e.target.id === 'form-dettaglio') inviaDettaglio(e); });
+    // Tocco sulla scheda (fuori dai bottoni) → dettaglio dell'oggetto
+    $('#gruppi').addEventListener('click', e => {
+        if (e.target.closest('button, a, input')) return;
+        const sc = e.target.closest('.scheda[data-id]');
+        if (sc) apriDettaglio(sc.dataset.id);
+    });
     $('#form-oggetto').addEventListener('submit', salvaOggetto);
     $('#ogg-foto').addEventListener('change', e => { const f = e.target.files[0]; if (f) $('#ogg-foto-anteprima').src = URL.createObjectURL(f); });
     $('#kit-cerca').addEventListener('input', debounce(renderKitRisultati, 120));

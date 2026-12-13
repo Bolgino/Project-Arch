@@ -525,23 +525,27 @@ const AIUTO = {
         titolo: 'Armadio',
         sezioni: [
             { per: 'tutti', titolo: 'Prendere materiale', voci: [
-                ['Come prendo dei distintivi?', 'Cerca il distintivo o tocca la branca in alto, poi <b>+</b> per metterlo nello <b>zaino</b>. Quando hai finito tocca la barra verde in basso, scrivi il tuo nome e conferma: i pezzi vengono tolti dall\'armadio.'],
+                ['Come prendo dei distintivi?', 'Cerca il distintivo o tocca la branca in alto, poi <b>Prendi</b> per metterlo nello <b>zaino</b>. Quando hai finito tocca la barra verde in basso, scrivi il tuo nome e conferma: i pezzi vengono tolti dall\'armadio.'],
+                ['Cosa succede se tocco un oggetto?', 'Si apre la sua scheda: vedi quanti ce ne sono, se sono già stati ordinati o richiesti, e puoi metterlo nello zaino oppure <b>richiederlo</b> per il prossimo ordine.'],
                 ['Cosa sono i kit?', 'Gruppi di pezzi che si prendono insieme, come quelli della promessa. Prendendo un kit si tolgono dall\'armadio tutti i suoi pezzi.'],
                 ['Ho sbagliato un prelievo', 'Avvisa l\'admin: può annullarlo e rimettere i pezzi nell\'armadio.'],
-                ['Non vedo un distintivo', 'Forse è finito: accendi <b>Mostra anche gli esauriti</b>. Per un esaurito puoi toccare <b>Serve!</b> così finisce nel prossimo ordine.']
+                ['Non vedo un distintivo', 'Forse è finito: accendi <b>Mostra anche gli esauriti</b> e tocca <b>Serve!</b> per dire quanti ne servono.']
             ] },
             { per: 'tutti', titolo: 'Richieste', voci: [
-                ['Manca qualcosa che non c\'è nell\'elenco?', 'Vai in <b>Richieste</b> in basso e scrivi cosa serve e chi sei. L\'admin lo vede e lo mette nel prossimo ordine.'],
+                ['Come chiedo del materiale?', 'Due modi. Dalla schermata principale: tocca l\'oggetto, scegli quanti ne servono e tocca <b>Richiedi</b>. Oppure vai in <b>Richieste</b>, cerca gli oggetti, aggiungili con <b>+</b> e scegli le quantità: puoi chiederne tanti insieme e mandare una richiesta sola.'],
+                ['Posso chiedere una cosa che non è finita?', 'Sì: puoi chiedere qualsiasi oggetto, anche se ce ne sono ancora. Sotto la ricerca trovi anche quelli che <b>stanno finendo</b>.'],
+                ['E se l\'oggetto non è nell\'elenco?', 'Scrivilo nella ricerca e tocca <b>Chiedi «…» come oggetto nuovo</b>.'],
+                ['Qualcuno l\'ha già chiesto', 'Nessun problema: i tuoi pezzi si sommano alla richiesta che c\'è già, col tuo nome accanto.'],
                 ['Come so se è arrivato?', 'Quando il materiale viene caricato, la richiesta passa in <b>Arrivati di recente</b>.']
             ] },
             { per: 'capi', titolo: 'Caricare quello che hai comprato', voci: [
                 ['Ho comprato dei distintivi: come li aggiungo?', 'Entra con il lucchetto in alto, poi tocca <b>Carico</b> nella barra in basso. Cerca ogni oggetto, segna con <b>+</b> quanti pezzi metti nell\'armadio e tocca <b>Carica</b>. Il carico resta nei movimenti col tuo nome.'],
-                ['L\'oggetto che ho comprato non è nell\'elenco', 'Scrivilo in <b>Richieste</b> (es. "comprati 5 distintivi X, da aggiungere"): l\'admin crea l\'oggetto e lo carica.'],
+                ['L\'oggetto che ho comprato non è nell\'elenco', 'Chiedilo in <b>Richieste</b> come oggetto nuovo e scrivi nelle note che l\'hai già comprato: l\'admin crea l\'oggetto e lo carica.'],
                 ['Ho caricato una quantità sbagliata', 'Avvisa l\'admin: può annullare il carico dai movimenti, poi lo rifai giusto.']
             ] },
             { per: 'admin', titolo: 'Gestione', voci: [
                 ['Inventario', 'Tutti gli oggetti con quantità e soglia di avviso. Tocca un oggetto per cambiare nome, foto, quantità o soglia.'],
-                ['Ordine', 'Propone da solo cosa ordinare al Centro Forniture (esauriti, sotto soglia, richiesti). Cambia le quantità, copia o condividi la lista e tocca <b>Segna come inviato</b>. Quando arriva il pacco tocca <b>È arrivato</b>.'],
+                ['Ordine', 'Propone da solo cosa ordinare al Centro Forniture: esauriti, sotto soglia e richiesti, con almeno i pezzi che sono stati chiesti. Le richieste di oggetti che non sono nell\'armadio finiscono in fondo e nel testo dell\'ordine; con <b>Crealo nell\'armadio</b> diventano oggetti veri. Cambia le quantità, copia o condividi la lista e tocca <b>Segna come inviato</b>. Quando arriva il pacco tocca <b>È arrivato</b>.'],
                 ['Kit, movimenti e statistiche', 'Nei <b>Kit</b> componi i gruppi di pezzi. Nei <b>Movimenti</b> vedi ogni prelievo e carico e puoi annullarlo. Le <b>Statistiche</b> mostrano cosa esce di più.']
             ] }
         ]

@@ -68,11 +68,20 @@
     <!-- ===== Richieste ===== -->
     <section id="vista-richieste" class="vista" hidden aria-label="Richieste">
         <form class="riquadro" id="form-richiesta">
-            <h2 style="margin-bottom:4px">Manca qualcosa?</h2>
-            <p class="tenue" style="margin-bottom:14px">Scrivi cosa serve: l'admin lo mette nel prossimo ordine.</p>
-            <label class="campo"><span>Cosa serve</span><input id="rich-oggetto" maxlength="200" required placeholder="Es. 3 specialità Topografo"></label>
-            <label class="campo"><span>Chi sei</span><input id="rich-nome" maxlength="60" placeholder="Es. Akela" autocomplete="name"></label>
-            <button class="btn btn-primario btn-largo" type="submit">Invia richiesta</button>
+            <h2 style="margin-bottom:4px">Cosa serve?</h2>
+            <p class="tenue" style="margin-bottom:14px">Cerca l'oggetto e scegli quanti pezzi: l'admin li mette nel prossimo ordine. Puoi chiedere anche quello che non è ancora finito.</p>
+            <label class="campo" style="margin-bottom:8px"><span>Cerca nell'armadio</span>
+                <input id="rich-cerca" type="search" maxlength="200" placeholder="Es. Topografo" autocomplete="off" enterkeyhint="search"></label>
+            <div id="rich-risultati"></div>
+            <div id="rich-scelti" hidden>
+                <div class="lista-titolo" style="margin-top:14px">Nella richiesta</div>
+                <div class="lista" id="rich-scelti-lista"></div>
+            </div>
+            <div id="rich-fondo" hidden>
+                <label class="campo" style="margin-top:14px"><span>Chi sei</span><input id="rich-nome" maxlength="60" placeholder="Es. Akela" autocomplete="name"></label>
+                <label class="campo"><span>Note (facoltativo)</span><input id="rich-note" maxlength="500" placeholder="Es. servono per la promessa del 20"></label>
+                <button class="btn btn-primario btn-grande btn-largo" type="submit" id="rich-invia">Invia richiesta</button>
+            </div>
         </form>
         <section class="sezione">
             <div class="sezione-testa"><h2>Da prendere</h2><span class="conta" id="conta-richieste"></span></div>
@@ -137,16 +146,11 @@
     <div class="foglio-piede"><button class="btn btn-primario btn-grande" data-chiudi type="button">Fatto</button></div>
 </section>
 
-<section class="foglio" id="foglio-serve" role="dialog" aria-modal="true" aria-labelledby="serve-titolo" hidden>
+<section class="foglio" id="foglio-dettaglio" role="dialog" aria-modal="true" aria-labelledby="dett-titolo" hidden>
     <div class="maniglia"></div>
-    <div class="foglio-testa"><h2 id="serve-titolo">Segnala che serve</h2>
+    <div class="foglio-testa"><h2 id="dett-titolo">Oggetto</h2>
         <button class="btn btn-icona btn-testo" data-chiudi aria-label="Chiudi" type="button"></button></div>
-    <form class="foglio-corpo" id="form-serve">
-        <p id="serve-oggetto" style="font-weight:700;margin-bottom:12px"></p>
-        <label class="campo"><span>Chi sei</span><input id="serve-nome" maxlength="60" placeholder="Es. Akela" autocomplete="name">
-            <small>Lo ricordo su questo telefono, la prossima volta basta un tocco.</small></label>
-        <button class="btn btn-primario btn-grande btn-largo" type="submit">Segnala</button>
-    </form>
+    <div class="foglio-corpo" id="dett-corpo"></div>
 </section>
 
 <section class="foglio" id="foglio-oggetto" role="dialog" aria-modal="true" aria-labelledby="oggetto-titolo" hidden>
