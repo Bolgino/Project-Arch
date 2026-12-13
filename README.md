@@ -27,7 +27,7 @@ In `common.js` c'è `MANUTENZIONE = { portale, armadio, cambusa }`: metti `true`
 1. `20261014090000_funzioni_armadio_cambusa.sql` aggiunge tabelle, colonne e funzioni. Funziona anche col sito vecchio.
 2. `20261014090100_chiusura_accessi.sql` chiude il database: tutti leggono, solo l'admin scrive. Prelievi e rifornimenti passano dalle funzioni controllate. **Va applicata solo dopo che il sito nuovo è online**, perché il sito vecchio scriveva direttamente sulle tabelle.
 
-3. `20261202120000_capi.sql` aggiunge i capi. Compatibile col sito vecchio.
+3. `20261202115850_capi.sql` aggiunge i capi. Compatibile col sito vecchio.
 
 Ruoli nella tabella `profili`:
 - `admin`: può fare tutto, e da **Il tuo account → Gestisci capi** aggiunge capi, cambia ruoli, dà password nuove.
