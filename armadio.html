@@ -67,24 +67,21 @@
 
     <!-- ===== Richieste ===== -->
     <section id="vista-richieste" class="vista" hidden aria-label="Richieste">
-        <form class="riquadro" id="form-richiesta">
-            <h2 style="margin-bottom:4px">Cosa serve?</h2>
-            <p class="tenue" style="margin-bottom:14px">Cerca l'oggetto e scegli quanti pezzi: l'admin li mette nel prossimo ordine. Puoi chiedere anche quello che non è ancora finito.</p>
-            <label class="campo" style="margin-bottom:8px"><span>Cerca nell'armadio</span>
-                <input id="rich-cerca" type="search" maxlength="200" placeholder="Es. Topografo" autocomplete="off" enterkeyhint="search"></label>
-            <div id="rich-risultati"></div>
-            <div id="rich-scelti" hidden>
-                <div class="lista-titolo" style="margin-top:14px">Nella richiesta</div>
-                <div class="lista" id="rich-scelti-lista"></div>
+        <div class="riquadro">
+            <h2 style="margin-bottom:8px">Chiedi materiale</h2>
+            <ol class="passi">
+                <li>Cerca quello che serve</li>
+                <li>Tocca <b>Aggiungi</b> e scegli quanti pezzi</li>
+                <li>Tocca <b>Invia</b> nella barra in basso</li>
+            </ol>
+            <div class="cerca">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
+                <input class="input" type="search" id="rich-cerca" maxlength="200" placeholder="Cerca nell'armadio, es. Topografo" autocomplete="off" enterkeyhint="search" aria-label="Cerca nell'armadio">
             </div>
-            <div id="rich-fondo" hidden>
-                <label class="campo" style="margin-top:14px"><span>Chi sei</span><input id="rich-nome" maxlength="60" placeholder="Es. Akela" autocomplete="name"></label>
-                <label class="campo"><span>Note (facoltativo)</span><input id="rich-note" maxlength="500" placeholder="Es. servono per la promessa del 20"></label>
-                <button class="btn btn-primario btn-grande btn-largo" type="submit" id="rich-invia">Invia richiesta</button>
-            </div>
-        </form>
+        </div>
+        <div id="rich-risultati"></div>
         <section class="sezione">
-            <div class="sezione-testa"><h2>Da prendere</h2><span class="conta" id="conta-richieste"></span></div>
+            <div class="sezione-testa"><h2>Già richiesti</h2><span class="conta" id="conta-richieste"></span></div>
             <div id="richieste-aperte"></div>
         </section>
         <section class="sezione">
@@ -115,6 +112,14 @@
     </button>
 </div>
 
+<div class="barra-zaino nascosta" id="barra-richiesta">
+    <button type="button" data-act="apri-richiesta">
+        <span class="conta-zaino" id="barra-rich-conta">0</span>
+        <span class="testo-zaino">La tua richiesta<small id="barra-rich-dettaglio"></small></span>
+        <span class="vai">Invia</span>
+    </button>
+</div>
+
 <nav class="nav-basso" aria-label="Sezioni">
     <div class="nav-basso-dentro">
         <button class="nav-voce" data-vista="negozio" aria-current="page"><span data-ico="pacco"></span>Armadio</button>
@@ -137,6 +142,21 @@
         <label class="campo" style="margin:0"><span>Chi preleva?</span>
             <input id="zaino-nome" maxlength="60" required placeholder="Es. Akela, Reparto Aquile" autocomplete="name"></label>
         <button class="btn btn-primario btn-grande" type="submit" id="btn-preleva">Preleva</button>
+    </form>
+</section>
+
+<section class="foglio" id="foglio-richiesta" role="dialog" aria-modal="true" aria-labelledby="richiesta-titolo" hidden>
+    <div class="maniglia"></div>
+    <div class="foglio-testa">
+        <h2 id="richiesta-titolo">La tua richiesta</h2>
+        <button class="btn btn-testo btn-piccolo" data-act="svuota-richiesta" type="button">Svuota</button>
+        <button class="btn btn-icona btn-testo" data-chiudi aria-label="Chiudi" type="button"></button>
+    </div>
+    <div class="foglio-corpo" id="richiesta-righe"></div>
+    <form class="foglio-piede" id="form-richiesta" >
+        <label class="campo" style="margin:0"><span>Chi sei</span><input id="rich-nome" maxlength="60" required placeholder="Es. Akela" autocomplete="name"></label>
+        <label class="campo" style="margin:0"><span>Note (facoltativo)</span><input id="rich-note" maxlength="500" placeholder="Es. servono per la promessa del 20"></label>
+        <button class="btn btn-primario btn-grande" type="submit" id="rich-invia">Invia richiesta</button>
     </form>
 </section>
 
