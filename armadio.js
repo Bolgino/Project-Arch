@@ -386,6 +386,8 @@ async function inviaServe(nome) {
     const { error } = await sb.from('richieste').insert([{ oggetto: o.nome, oggetto_id: o.id, richiedente: nome || null, tipo: 'armadio' }]);
     ui.carica(false);
     if (error && error.code !== '23505') return ui.toast(errMsg(error), 'errore');
+    // 23505 = era già stato segnalato: niente email doppia
+    if (!error) notifica(`Armadio: serve ${o.nome}`, `<p><b>${esc(nome || 'Qualcuno')}</b> ha segnalato che serve: <b>${esc(o.nome)}</b> (esaurito).</p>`);
     if (ui.aperto('foglio-serve')) ui.chiudi();
     ui.toast(`Segnalato: ${o._corto}`);
     await ricaricaRichieste();
@@ -433,6 +435,7 @@ async function inviaRichiesta(e) {
     const { error } = await sb.from('richieste').insert([{ oggetto, richiedente: nome || null, tipo: 'armadio' }]);
     ui.carica(false);
     if (error) return ui.toast(errMsg(error), 'errore');
+    notifica('Armadio: nuova richiesta', `<p><b>${esc(nome || 'Qualcuno')}</b> ha chiesto: <b>${esc(oggetto)}</b></p>`);
     $('#rich-oggetto').value = '';
     ui.toast('Richiesta inviata');
     await ricaricaRichieste();
