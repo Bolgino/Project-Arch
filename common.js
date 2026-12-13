@@ -35,11 +35,14 @@ const fmt = {
     giorno(d) { return new Date(d).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }); },
     ora(d) { return new Date(d).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); },
     quando(d) {
-        const ms = Date.now() - new Date(d).getTime(), g = Math.floor(ms / 86400000);
-        if (ms < 3600000) return 'poco fa';
-        if (g < 1) return 'oggi alle ' + fmt.ora(d);
-        if (g < 2) return 'ieri alle ' + fmt.ora(d);
-        return fmt.data(d);
+        const t = new Date(d), ms = Date.now() - t.getTime();
+        if (ms >= 0 && ms < 3600000) return 'poco fa';
+        // Conta i giorni del calendario (mezzanotte), non i blocchi di 24 ore
+        const mezzanotte = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+        const g = Math.round((mezzanotte(new Date()) - mezzanotte(t)) / 86400000);
+        if (g === 0) return 'oggi alle ' + fmt.ora(t);
+        if (g === 1) return 'ieri alle ' + fmt.ora(t);
+        return fmt.data(t);
     },
     pezzi(n) { return n === 1 ? '1 pezzo' : `${fmt.num(n)} pezzi`; },
     isoGiorno(d) { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; }
