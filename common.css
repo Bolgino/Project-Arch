@@ -457,3 +457,25 @@ button.riga { width: 100%; text-align: left; background: none; border-left: 0; b
 .conta-stepper .conta-input::-webkit-outer-spin-button, .conta-stepper .conta-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .conta-stepper .conta-input::placeholder { color: var(--grigio-chiaro); font-weight: 400; }
 @media (max-width: 420px) { .conta-comandi { width: 100%; justify-content: flex-end; } }
+
+/* ---------- Cambusa: menu vecchi, com'è andata, dosi imparate ---------- */
+.impara { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+.piatto.senza-ricetta { background: transparent; border: 1.5px dashed var(--linea-forte); color: var(--grigio); }
+.dose-k { font-family: var(--display); font-weight: 700; font-size: 22px; padding: 2px 10px; border-radius: 10px; flex: none; }
+.dose-k.giu { background: var(--superficie-2); color: var(--inchiostro); }
+.dose-k.su { background: var(--fuoco-chiaro); color: var(--fuoco-scuro); }
+.imp-pasto { padding: 10px 14px; border-top: 1px solid var(--linea); }
+.imp-pasto > b { display: block; margin-bottom: 6px; }
+.imp-piatto { display: grid; grid-template-columns: 1fr minmax(0, 1.2fr) auto; gap: 8px; align-items: center; margin-bottom: 6px; }
+.imp-piatto > span { font-weight: 600; overflow-wrap: anywhere; }
+.imp-piatto .input { min-height: 40px; padding: 6px 8px; font-size: 15px; }
+.imp-piatto.senza .input { border-color: var(--attenzione); background: #fff8ec; }
+.imp-spesa { display: grid; grid-template-columns: 1fr 76px 78px auto; gap: 6px; align-items: center; }
+.imp-spesa .input { min-height: 40px; padding: 6px 8px; font-size: 15px; min-width: 0; }
+.imp-spesa.nota .imp-nome { border-color: var(--ok); background: #f1f8f3; }
+.esito-riga { flex-wrap: wrap; row-gap: 8px; }
+.esito-comprato { display: flex; flex-direction: column; gap: 2px; margin-left: auto; }
+.esito-comprato .input { width: 90px; min-height: 40px; padding: 6px 8px; }
+.esito-giudizi { width: 100%; margin: 0; flex-wrap: wrap; overflow: visible; padding: 0; mask-image: none; -webkit-mask-image: none; }
+.esito-giudizi .chip { font-size: 14px; min-height: 36px; }
+@media (max-width: 420px) { .imp-piatto { grid-template-columns: 1fr auto; } .imp-piatto .input { grid-column: 1 / -1; grid-row: 2; } }

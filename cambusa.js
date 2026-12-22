@@ -116,6 +116,7 @@ function renderTutto() {
     renderMenuLista();
     if (state.vista === 'menu-dettaglio') renderMenuDettaglio();
     if (state.vista === 'spesa') renderSpesa();
+    if (state.vista === 'dosi') renderDosi();
     renderRicette();
     renderDispensa();
     renderBarraUso();
@@ -130,16 +131,19 @@ const menuCorrente = () => state.menu.find(m => String(m.id) === String(state.me
 // =====================================================================
 function nav(vista, id = null) {
     if (vista === 'admin' && !auth.admin) vista = 'menu';
-    if ((vista === 'menu-dettaglio' || vista === 'spesa') && !id) vista = 'menu';
+    if ((vista === 'menu-dettaglio' || vista === 'spesa' || vista === 'esito') && !id) vista = 'menu';
     state.vista = vista;
     if (id) state.menuId = id;
-    for (const v of ['menu', 'menu-dettaglio', 'spesa', 'ricette', 'dispensa', 'admin']) $('#vista-' + v).hidden = v !== vista;
-    const sezione = vista.startsWith('menu') || vista === 'spesa' ? 'menu' : vista;
+    for (const v of ['menu', 'menu-dettaglio', 'spesa', 'importa', 'esito', 'dosi', 'ricette', 'dispensa', 'admin']) $('#vista-' + v).hidden = v !== vista;
+    const sezione = vista.startsWith('menu') || ['spesa', 'importa', 'esito', 'dosi'].includes(vista) ? 'menu' : vista;
     $$('.nav-voce').forEach(b => b.dataset.vista === sezione ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-    const hash = vista === 'menu' ? '' : vista === 'menu-dettaglio' ? `#menu/${id}` : vista === 'spesa' ? `#spesa/${id}` : '#' + vista;
+    const hash = vista === 'menu' ? '' : vista === 'menu-dettaglio' ? `#menu/${id}` : ['spesa', 'esito'].includes(vista) ? `#${vista}/${id}` : '#' + vista;
     try { history.replaceState(history.state, '', location.pathname + hash); } catch { /* ignora */ }
     if (vista === 'menu-dettaglio') renderMenuDettaglio();
     if (vista === 'spesa') renderSpesa();
+    if (vista === 'importa') renderImporta();
+    if (vista === 'dosi') renderDosi();
+    if (vista === 'esito') { if (String(esitoBozza?.id) !== String(id)) apriEsito(id); else renderEsito(); }
     if (vista === 'admin') renderAdmin();
     renderBarraUso();
     window.scrollTo({ top: 0 });
@@ -169,7 +173,7 @@ function generaGiorni(inizio, fine, vecchi = []) {
 }
 function statoMenu(m) {
     let pieni = 0, tot = 0;
-    for (const g of m.giorni || []) for (const p of g.pasti) { tot++; if (p.ricette.length) pieni++; }
+    for (const g of m.giorni || []) for (const p of g.pasti) { tot++; if (p.ricette.length || (p.altri || []).length) pieni++; }
     return { pieni, tot };
 }
 function periodo(m) {
@@ -178,10 +182,16 @@ function periodo(m) {
     return stessoMese ? `dal ${a.getDate()} al ${fmt.data(b)}` : `dal ${fmt.dataBreve(a)} al ${fmt.data(b)}`;
 }
 
+// Riquadro per imparare le dosi dai campi passati
+const impara = n => `<div class="riquadro impara">
+    <div><b>Dosi giuste dai campi passati</b><p class="tenue piccolo">${n ? `Il sito sta imparando da ${n === 1 ? '1 campo' : `${n} campi`}.` : 'Carica i menu e la spesa dei campi vecchi: il sito impara quanto serve davvero a persona.'}</p></div>
+    <div class="fila-btn"><button class="btn" data-act="vai" data-ref="importa" type="button">${icon('piu', 'ico-s')}Carica un menu vecchio</button>
+        <button class="btn ${n ? 'btn-primario' : ''}" data-act="vai" data-ref="dosi" type="button">${icon('bilancia', 'ico-s')}Dosi imparate</button></div>
+</div>`;
 function renderMenuLista() {
     const el = $('#menu-lista');
     if (!state.menu.length) {
-        el.innerHTML = `<div class="vuoto"><h3>Ancora nessun menu</h3><p>Crea il menu del prossimo campo: scegli le ricette per ogni pasto e la spesa si calcola da sola.</p></div>`;
+        el.innerHTML = `<div class="vuoto"><h3>Ancora nessun menu</h3><p>Crea il menu del prossimo campo: scegli le ricette per ogni pasto e la spesa si calcola da sola.</p></div>` + impara(0);
         return;
     }
     const oggi = new Date(); oggi.setHours(0, 0, 0, 0);
@@ -196,7 +206,8 @@ function renderMenuLista() {
                 <span class="riga-sotto" style="display:block">${s.pieni === s.tot ? 'Tutti i pasti pronti' : `${s.pieni} pasti pronti su ${s.tot}`}</span></span>
             ${icon('avanti')}</button>`;
     };
-    el.innerHTML = (prossimi.length ? prossimi.map(card).join('') : `<p class="tenue">Nessun campo in programma.</p>`) +
+    const conDati = state.menu.filter(haDati).length;
+    el.innerHTML = (prossimi.length ? prossimi.map(card).join('') : `<p class="tenue">Nessun campo in programma.</p>`) + impara(conDati) +
         (passati.length ? `<div class="sezione"><div class="sezione-testa"><h2>Campi passati</h2><span class="conta">${passati.length}</span></div>
             <p class="tenue" style="margin-bottom:10px">Duplica un menu vecchio per non ripartire da zero.</p>${passati.map(card).join('')}</div>` : '');
 }
@@ -279,16 +290,17 @@ function renderMenuDettaglio() {
             <button class="btn btn-primario" data-act="vai-spesa" type="button">${icon('carrello', 'ico-s')}Lista della spesa</button>
             <button class="btn" data-act="modifica-menu" type="button">${icon('matita', 'ico-s')}Date e persone</button>
             <button class="btn" data-act="duplica-menu" type="button">${icon('copia', 'ico-s')}Duplica</button>
+            ${new Date(m.inizio) <= new Date() || m.importato ? `<button class="btn ${haDati(m) ? '' : 'btn-tenue'}" data-act="esito-apri" type="button">${icon(haDati(m) ? 'spunta' : 'bilancia', 'ico-s')}Com'è andata?</button>` : ''}
             ${auth.admin ? `<button class="btn btn-pericolo" data-act="elimina-menu" type="button">${icon('cestino', 'ico-s')}Elimina</button>` : ''}
         </div>
         ${s.pieni < s.tot ? `<p class="tenue piccolo" style="margin:8px 0 12px">Tocca un pasto per scegliere le ricette. Ne mancano ${s.tot - s.pieni}.</p>` : '<div style="height:12px"></div>'}
         ${m.giorni.map((g, gi) => `<div class="giorno"><div class="giorno-testa">${maiuscola(fmt.giorno(g.data + 'T12:00:00'))}</div>
             ${g.pasti.map((p, pi) => `<button class="pasto" data-act="apri-pasto" data-g="${gi}" data-p="${pi}" type="button">
                 <span class="pasto-nome">${PASTI[p.tipo]}${p.sacco ? `<br><span class="etichetta" style="margin-top:4px">al sacco</span>` : ''}</span>
-                <span class="pasto-ricette">${p.ricette.length ? p.ricette.map(id => {
+                <span class="pasto-ricette">${p.ricette.length || (p.altri || []).length ? p.ricette.map(id => {
                     const r = state.ricette.find(x => String(x.id) === String(id));
                     return `<span class="piatto">${esc(r ? r.nome : 'Ricetta eliminata')}</span>`;
-                }).join('') : '<span class="vuoto-pasto">Scegli cosa si mangia</span>'}</span>
+                }).join('') + (p.altri || []).map(n => `<span class="piatto senza-ricetta" title="Senza ricetta">${esc(n)}</span>`).join('') : '<span class="vuoto-pasto">Scegli cosa si mangia</span>'}</span>
             </button>`).join('')}</div>`).join('')}`;
 }
 
@@ -313,6 +325,9 @@ function renderPasto() {
             <div class="riga-sotto">${r ? `Dosi ×${fmt.num(m.persone / (Number(r.porzioni) || 1), 1)} per ${m.persone} persone` : ''}${r && inAttesa(r) ? ', da approvare' : ''}</div></div>
             <button class="btn btn-icona" data-act="pasto-togli" data-ref="${i}" aria-label="Togli ${esc(r?.nome || '')}" type="button">${icon('chiudi')}</button></div>`;
     }).join('')}</div>` : `<p class="tenue">Nessuna ricetta scelta.</p>`;
+    if ((pasto.altri || []).length) $('#pasto-scelti').innerHTML += `<div class="lista" style="margin-top:8px">${pasto.altri.map((n, i) => `<div class="riga">
+        <div class="riga-testo"><div class="riga-titolo">${esc(n)}</div><div class="riga-sotto">Senza ricetta: cercala qui sotto e aggiungila, poi togli questa riga</div></div>
+        <button class="btn btn-icona" data-act="pasto-togli-altro" data-ref="${i}" aria-label="Togli ${esc(n)}" type="button">${icon('chiudi')}</button></div>`).join('')}</div>`;
     const q = parole($('#pasto-cerca').value);
     const tipo = pasto.sacco ? 'sacco' : pasto.tipo;
     let lista, titolo;
@@ -809,6 +824,7 @@ function collegaEventi() {
         },
         'vai-spesa': () => nav('spesa', state.menuId),
         'apri-pasto': el => apriPasto(el.dataset.g, el.dataset.p),
+        'pasto-togli-altro': el => { pastoAperto().altri.splice(Number(el.dataset.ref), 1); pastoCambiato(); },
         'pasto-aggiungi': el => { pastoAperto().ricette.push(Number(el.dataset.ref) || el.dataset.ref); pastoCambiato(); },
         'pasto-togli': el => { pastoAperto().ricette.splice(Number(el.dataset.ref), 1); pastoCambiato(); },
         'ricetta-da-pasto': () => { state.dopoRicetta = (id) => { if (id && pastoAperto()) { pastoAperto().ricette.push(id); pastoCambiato(); } }; apriRicetta(null, false, true); },
@@ -908,13 +924,15 @@ function attivaTempoReale() {
     }
     $('#nav-admin').hidden = !auth.admin;
     collegaEventi();
+    collegaEventiDosi();
     osservaBarraFiltri();
     await caricaDati();
     const daIndirizzo = () => {
         const [v, id] = location.hash.slice(1).split('/');
         if (v === 'menu' && id) nav('menu-dettaglio', id);
         else if (v === 'spesa' && id) nav('spesa', id);
-        else nav(['ricette', 'dispensa', 'admin'].includes(v) ? v : 'menu');
+        else if (v === 'esito' && id) nav('esito', id);
+        else nav(['ricette', 'dispensa', 'admin', 'importa', 'dosi'].includes(v) ? v : 'menu');
     };
     daIndirizzo();
     window.addEventListener('hashchange', daIndirizzo);
