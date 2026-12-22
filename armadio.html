@@ -120,6 +120,14 @@
     </button>
 </div>
 
+<div class="barra-zaino nascosta" id="barra-inventario">
+    <button type="button" data-act="apri-conta">
+        <span class="conta-zaino" id="barra-inv-n">0</span>
+        <span class="testo-zaino" id="barra-inv-testo">Correzioni</span>
+        <span class="vai">Salva</span>
+    </button>
+</div>
+
 <nav class="nav-basso" aria-label="Sezioni">
     <div class="nav-basso-dentro">
         <button class="nav-voce" data-vista="negozio" aria-current="page"><span data-ico="pacco"></span>Armadio</button>
@@ -157,6 +165,22 @@
         <label class="campo" style="margin:0"><span>Chi sei</span><input id="rich-nome" maxlength="60" required placeholder="Es. Akela" autocomplete="name"></label>
         <label class="campo" style="margin:0"><span>Note (facoltativo)</span><input id="rich-note" maxlength="500" placeholder="Es. servono per la promessa del 20"></label>
         <button class="btn btn-primario btn-grande" type="submit" id="rich-invia">Invia richiesta</button>
+    </form>
+</section>
+
+<section class="foglio" id="foglio-conta" role="dialog" aria-modal="true" aria-labelledby="conta-titolo" hidden>
+    <div class="maniglia"></div>
+    <div class="foglio-testa">
+        <h2 id="conta-titolo">Salva l'inventario</h2>
+        <button class="btn btn-icona btn-testo" data-chiudi aria-label="Chiudi" type="button"></button>
+    </div>
+    <div class="foglio-corpo">
+        <p class="tenue" style="margin-bottom:10px">Queste quantità vengono corrette nel sito. Finisce tutto in un solo movimento, che si può annullare.</p>
+        <div id="conta-righe"></div>
+    </div>
+    <form class="foglio-piede" id="form-conta">
+        <label class="campo" style="margin:0"><span>Nota (facoltativo)</span><input id="conta-nota" maxlength="200" placeholder="Es. inventario di Natale"></label>
+        <button class="btn btn-primario btn-grande" type="submit" id="btn-salva-conta">Salva</button>
     </form>
 </section>
 

@@ -440,3 +440,20 @@ button.riga { width: 100%; text-align: left; background: none; border-left: 0; b
 .riga-rich > .btn { flex: none; }
 .mini-vuota { width: 44px; height: 44px; flex: none; border-radius: var(--r-s); border: 1px solid var(--linea); display: inline-flex; align-items: center; justify-content: center; background: var(--superficie-2); color: var(--grigio); }
 @media (prefers-reduced-motion: reduce) { .riga-rich { transition: none; } }
+
+/* ---------- Armadio: inventario veloce ---------- */
+.conta-invito { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; margin-bottom: 12px; cursor: pointer; color: inherit; font: inherit; }
+.conta-invito > span { flex: 1; }
+.conta-invito > .ico:first-child { color: var(--accento); }
+.conta-progresso { height: 8px; border-radius: 99px; background: var(--superficie-2); overflow: hidden; margin: 12px 0 6px; }
+.conta-progresso span { display: block; height: 100%; background: var(--accento); border-radius: 99px; transition: width .2s; }
+.conta-riga { flex-wrap: wrap; }
+.conta-riga.contato { background: var(--accento-chiaro); }
+.conta-riga.diversa { background: var(--fuoco-chiaro); }
+.conta-diff { color: var(--fuoco-scuro); }
+.conta-comandi { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.conta-stepper { width: 138px; }
+.conta-stepper .conta-input { width: 52px; min-width: 0; border: 0; background: transparent; text-align: center; font: inherit; font-weight: 700; font-size: 18px; color: inherit; -moz-appearance: textfield; padding: 0; }
+.conta-stepper .conta-input::-webkit-outer-spin-button, .conta-stepper .conta-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.conta-stepper .conta-input::placeholder { color: var(--grigio-chiaro); font-weight: 400; }
+@media (max-width: 420px) { .conta-comandi { width: 100%; justify-content: flex-end; } }

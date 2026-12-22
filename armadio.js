@@ -12,6 +12,7 @@ const state = {
     kit: [], compPerKit: new Map(),
     richieste: [], ordini: [],
     richiesta: store.get('richiesta', []),
+    conta: store.get('conta', null),
     movimenti: null,                                   // caricati solo per l'admin
     zaino: store.get('zaino', []),                     // [{ tipo: 'item' | 'kit', id, qty }]
     filtro: { testo: '', categoria: 'tutte', esauriti: store.get('mostra_esauriti', false) },
@@ -596,6 +597,7 @@ function nav(vista) {
     try { history.replaceState(history.state, '', vista === 'negozio' ? location.pathname : '#' + vista); } catch { /* ignora */ }
     renderBarra();
     renderBarraRichiesta();
+    renderBarraConta();
     if (vista === 'admin') renderAdmin();
     window.scrollTo({ top: 0 });
 }
@@ -624,6 +626,7 @@ async function renderAdmin() {
 
 // ---------- Inventario ----------
 function renderInventario(corpo) {
+    if (state.conta) return renderConta(corpo);
     const f = state.inv;
     const sotto = state.oggetti.filter(o => disp(o) > 0 && disp(o) <= soglia(o)).length;
     const zero = state.oggetti.filter(o => disp(o) <= 0).length;
@@ -633,6 +636,9 @@ function renderInventario(corpo) {
             <div class="cerca" style="flex:1">${icon('cerca')}<input class="input" type="search" id="inv-cerca" placeholder="Cerca" value="${esc(f.testo)}"></div>
             <button class="btn btn-primario" data-act="nuovo-oggetto" type="button">${icon('piu', 'ico-s')}Nuovo</button>
         </div>
+        <button class="riquadro conta-invito" data-act="conta-inizia" type="button">
+            ${icon('spunta')}<span><b>Fai l'inventario</b><span class="tenue piccolo" style="display:block">Davanti all'armadio: conti i pezzi, scrivi quanti sono e salvi tutte le correzioni insieme.</span></span>${icon('avanti')}
+        </button>
         <div class="chips" style="margin-bottom:12px">
             ${[['tutti', `Tutti ${state.oggetti.length}`], ['sotto', `Sotto soglia ${sotto}`], ['zero', `Esauriti ${zero}`], ['noriordina', `Da non riordinare ${noRiord}`]]
                 .map(([k, t]) => `<button class="chip" data-act="inv-filtro" data-ref="${k}" aria-pressed="${f.filtro === k}">${t}</button>`).join('')}
@@ -651,6 +657,144 @@ function renderInventarioLista() {
             <span class="riga-sotto" style="display:block">${CATEGORIE[catDi(o)]}, avviso sotto ${soglia(o)}${o.riordina === false ? ', non riordinare' : ''}</span></span>
             <span class="riga-num" style="color:${disp(o) <= 0 ? 'var(--errore)' : disp(o) <= soglia(o) ? 'var(--attenzione)' : 'inherit'}">${disp(o)}</span>
         </button>`).join('') : `<div class="vuoto"><p>Nessun oggetto.</p></div>`;
+}
+
+// ---------- Inventario veloce ("Conta") ----------
+// state.conta = { iniziata, filtro, testo, valori: { [id]: { contato, base } } }  (salvato nel telefono: si può interrompere)
+const salvaConta = () => store.set('conta', state.conta);
+const valoreConta = id => state.conta?.valori[id];
+const differenze = () => Object.entries(state.conta?.valori || {})
+    .filter(([id, v]) => state.mappa.has(id) && v.contato !== v.base)
+    .map(([id, v]) => ({ o: state.mappa.get(id), ...v }));
+
+function oggettiConta() {
+    const c = state.conta, parole = norm(c.testo || '').split(/\s+/).filter(Boolean);
+    return state.oggetti
+        .filter(o => corrisponde(o.nome, parole))
+        .filter(o => c.filtro === 'tutti' || (c.filtro === 'dacontare' && !valoreConta(o.id)) || (c.filtro === 'diversi' && valoreConta(o.id) && valoreConta(o.id).contato !== valoreConta(o.id).base))
+        .sort((a, b) => ORDINE_CAT.indexOf(catDi(a)) - ORDINE_CAT.indexOf(catDi(b)) || a.nome.localeCompare(b.nome, 'it'));
+}
+
+function renderConta(corpo) {
+    const c = state.conta;
+    corpo.innerHTML = `
+        <div class="riquadro" style="margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+                <div><h2 style="margin-bottom:2px">Inventario</h2>
+                    <p class="tenue piccolo">Iniziato ${fmt.quando(c.iniziata)}. Puoi chiudere e riprendere quando vuoi.</p></div>
+                <button class="btn btn-testo btn-piccolo" data-act="conta-esci" type="button">Esci</button>
+            </div>
+            <div class="conta-progresso" aria-hidden="true"><span id="conta-barra"></span></div>
+            <p class="piccolo" id="conta-stato"></p>
+            <p class="tenue piccolo" style="margin-top:6px">Scrivi quanti pezzi vedi, oppure tocca <b>✓</b> se il numero è giusto. Quelli che non tocchi restano come sono.</p>
+        </div>
+        <div class="cerca" style="margin-bottom:8px">${icon('cerca')}<input class="input" type="search" id="conta-cerca" placeholder="Cerca" value="${esc(c.testo || '')}"></div>
+        <div class="chips" style="margin-bottom:12px" id="conta-filtri"></div>
+        <div id="conta-lista"></div>`;
+    renderContaLista();
+}
+
+function renderContaFiltri() {
+    const tot = state.oggetti.length, contati = state.oggetti.filter(o => valoreConta(o.id)).length, diff = differenze().length;
+    $('#conta-filtri').innerHTML = [['tutti', `Tutti ${tot}`], ['dacontare', `Da contare ${tot - contati}`], ['diversi', `Con differenze ${diff}`]]
+        .map(([k, t]) => `<button class="chip" data-act="conta-filtro" data-ref="${k}" aria-pressed="${state.conta.filtro === k}">${t}</button>`).join('');
+    $('#conta-barra').style.width = `${tot ? Math.round(contati / tot * 100) : 0}%`;
+    $('#conta-stato').innerHTML = `<b>${contati}</b> su ${tot} contati · <b>${diff}</b> ${diff === 1 ? 'differenza' : 'differenze'}`;
+    renderBarraConta();
+}
+
+function rigaConta(o) {
+    const v = valoreConta(o.id), sito = disp(o);
+    const diff = v ? v.contato - v.base : 0;
+    const val = v ? v.contato : '';
+    return `<div class="riga conta-riga ${v ? 'contato' : ''} ${diff ? 'diversa' : ''}" data-id="${o.id}">
+        ${o.foto_url ? `<img class="mini" src="${esc(o.foto_url)}" alt="" loading="lazy">` : `<span class="mini mini-vuota"><span class="pallino ${catDi(o)}"></span></span>`}
+        <div class="riga-testo"><div class="riga-titolo">${esc(o.nome)}</div>
+            <div class="riga-sotto">Sul sito ${v ? v.base : sito}${diff ? ` · <b class="conta-diff">${diff > 0 ? '+' : ''}${diff}</b>` : v ? ' · giusto' : ''}</div></div>
+        <div class="conta-comandi">
+            <button class="btn btn-icona btn-piccolo ${v && !diff ? 'btn-primario' : 'btn-tenue'}" data-act="conta-giusto" data-ref="${o.id}" type="button" aria-label="Il numero è giusto: ${sito}">${icon('spunta')}</button>
+            <div class="stepper attivo conta-stepper">
+                <button type="button" data-act="conta-piu" data-ref="${o.id}" data-val="-1" aria-label="Uno in meno">${icon('meno')}</button>
+                <input type="number" inputmode="numeric" min="0" max="99999" class="conta-input" data-ref="${o.id}" value="${val}" placeholder="${sito}" aria-label="Pezzi contati di ${esc(o.nome)}">
+                <button type="button" data-act="conta-piu" data-ref="${o.id}" data-val="1" aria-label="Uno in più">${icon('piu')}</button>
+            </div>
+        </div>
+    </div>`;
+}
+
+function renderContaLista() {
+    const lista = oggettiConta();
+    let html = '', cat = null;
+    for (const o of lista) {
+        if (catDi(o) !== cat) { if (cat !== null) html += '</div>'; cat = catDi(o); html += `<div class="lista-titolo" style="margin-top:12px"><span class="pallino ${cat}"></span> ${CATEGORIE[cat]}</div><div class="lista">`; }
+        html += rigaConta(o);
+    }
+    if (cat !== null) html += '</div>';
+    $('#conta-lista').innerHTML = html || `<div class="vuoto"><p>${state.conta.filtro === 'dacontare' ? 'Hai contato tutto!' : 'Nessun oggetto.'}</p></div>`;
+    renderContaFiltri();
+}
+
+// Aggiorna solo la riga toccata (così la tastiera non si chiude mentre scrivi)
+function aggiornaRigaConta(id, ancheInput = true) {
+    const vecchia = $(`#conta-lista .conta-riga[data-id="${id}"]`), o = state.mappa.get(id);
+    if (!vecchia || !o) return renderContaFiltri();
+    if (ancheInput) vecchia.outerHTML = rigaConta(o);
+    else {
+        const tmp = document.createElement('div'); tmp.innerHTML = rigaConta(o);
+        const nuova = tmp.firstElementChild;
+        vecchia.className = nuova.className;
+        vecchia.querySelector('.riga-sotto').innerHTML = nuova.querySelector('.riga-sotto').innerHTML;
+        const ok = vecchia.querySelector('[data-act="conta-giusto"]'); ok.className = nuova.querySelector('[data-act="conta-giusto"]').className;
+    }
+    renderContaFiltri();
+}
+
+function impostaConta(id, contato) {
+    const o = state.mappa.get(id); if (!o) return;
+    if (contato === null) delete state.conta.valori[id];
+    else {
+        const base = state.conta.valori[id]?.base ?? disp(o);
+        state.conta.valori[id] = { contato: Math.max(0, Math.min(99999, contato)), base };
+    }
+    salvaConta();
+}
+
+function renderBarraConta() {
+    const b = $('#barra-inventario'); if (!b) return;
+    const attiva = !!state.conta && state.vista === 'admin' && state.tab === 'inventario';
+    const n = attiva ? differenze().length : 0;
+    b.classList.toggle('nascosta', !attiva);
+    $('#barra-inv-n').textContent = n;
+    $('#barra-inv-testo').innerHTML = `${n === 1 ? '1 correzione' : `${n} correzioni`}<small>${n ? 'Tocca per controllare e salvare' : 'Ancora nessuna differenza'}</small>`;
+}
+
+function apriSalvaConta() {
+    const d = differenze().sort((a, b) => a.o.nome.localeCompare(b.o.nome, 'it'));
+    $('#conta-righe').innerHTML = d.length ? `<div class="lista">${d.map(x => `<div class="riga">
+            <div class="riga-testo"><div class="riga-titolo">${esc(x.o.nome)}</div><div class="riga-sotto">da ${x.base} a ${x.contato}</div></div>
+            <div class="riga-num conta-diff">${x.contato - x.base > 0 ? '+' : ''}${x.contato - x.base}</div></div>`).join('')}</div>`
+        : `<div class="vuoto"><h3>Nessuna differenza</h3><p>Tutto quello che hai contato corrisponde al sito.</p></div>`;
+    $('#btn-salva-conta').textContent = d.length ? `Salva ${d.length === 1 ? '1 correzione' : `${d.length} correzioni`} e chiudi` : 'Chiudi l\'inventario';
+    ui.apri('foglio-conta');
+}
+
+async function salvaConta2(e) {
+    e.preventDefault();
+    const d = differenze();
+    if (d.length) {
+        ui.carica(true);
+        const { error } = await sb.rpc('conta_armadio', {
+            p_voci: d.map(x => ({ oggetto_id: x.o.id, contato: x.contato, base: x.base })),
+            p_nota: $('#conta-nota').value.trim() || null
+        });
+        ui.carica(false);
+        if (error) return ui.toast(errMsg(error), 'errore');
+    }
+    state.conta = null; salvaConta();
+    ui.chiudi();
+    ui.toast(d.length ? `Inventario salvato: ${d.length === 1 ? '1 correzione' : `${d.length} correzioni`}` : 'Inventario chiuso');
+    state.movimenti = null;
+    await caricaDati();
 }
 
 let richiestaDaCollegare = null;
@@ -1033,23 +1177,23 @@ function renderMovimentiLista() {
 function apriMovimento(id) {
     const m = (state.movimenti || []).find(x => String(x.id) === String(id));
     if (!m) return;
-    const annullabile = !m.annullato_il && m.voci && ((m.tipo === 'prelievo' && m.righe) || m.tipo === 'carico');
+    const annullabile = !m.annullato_il && m.voci && ((m.tipo === 'prelievo' && m.righe) || m.tipo === 'carico' || m.tipo === 'rettifica');
     $('#mov-titolo').textContent = m.tipo === 'carico' ? 'Carico' : m.tipo === 'rettifica' ? 'Correzione' : `Prelievo di ${m.utente || 'sconosciuto'}`;
     $('#mov-corpo').innerHTML = `
         <p class="tenue" style="margin-bottom:12px">${fmt.giorno(m.created_at)}, ore ${fmt.ora(m.created_at)}${m.annullato_il ? `. Annullato il ${fmt.data(m.annullato_il)}` : ''}</p>
         ${m.righe ? `<h3 style="margin-bottom:8px">Nello zaino</h3><div class="lista" style="margin-bottom:14px">${m.righe.map(r => `<div class="riga">${icon(r.tipo === 'kit' ? 'pacco' : 'zaino')}<div class="riga-testo"><div class="riga-titolo">${esc(r.nome)}</div></div><div class="riga-num">${r.qty}</div></div>`).join('')}</div>` : ''}
-        ${m.voci ? `<h3 style="margin-bottom:8px">Pezzi ${m.tipo === 'carico' ? 'entrati' : m.tipo === 'rettifica' ? 'corretti' : 'usciti'}</h3><div class="lista">${m.voci.map(v => `<div class="riga"><div class="riga-testo"><div class="riga-titolo">${esc(v.nome)}</div></div><div class="riga-num">${v.qty}</div></div>`).join('')}</div>`
+        ${m.voci ? `<h3 style="margin-bottom:8px">Pezzi ${m.tipo === 'carico' ? 'entrati' : m.tipo === 'rettifica' ? 'corretti' : 'usciti'}</h3><div class="lista">${m.voci.map(v => `<div class="riga"><div class="riga-testo"><div class="riga-titolo">${esc(v.nome)}</div>${v.da !== undefined ? `<div class="riga-sotto">da ${v.da} a ${v.a}</div>` : ''}</div><div class="riga-num">${m.tipo === 'rettifica' && v.qty > 0 ? '+' : ''}${v.qty}</div></div>`).join('')}</div>`
             : `<p>${esc(m.dettagli || '')}</p>`}
         ${!annullabile && !m.annullato_il && m.tipo === 'prelievo' ? `<p class="tenue piccolo" style="margin-top:12px">Questo prelievo è stato fatto con la versione vecchia del sito: se va annullato, correggi le quantità a mano dall'inventario.</p>` : ''}`;
     $('#mov-piede').innerHTML = annullabile
-        ? `<button class="btn btn-pericolo btn-grande" data-act="annulla-movimento" data-ref="${m.id}" type="button">${icon('annulla')}${m.tipo === 'carico' ? 'Annulla questo carico' : 'Annulla prelievo e rimetti i pezzi'}</button>`
+        ? `<button class="btn btn-pericolo btn-grande" data-act="annulla-movimento" data-ref="${m.id}" type="button">${icon('annulla')}${m.tipo === 'carico' ? 'Annulla questo carico' : m.tipo === 'rettifica' ? 'Annulla questa correzione' : 'Annulla prelievo e rimetti i pezzi'}</button>`
         : `<button class="btn btn-grande" data-chiudi type="button">Chiudi</button>`;
     ui.apri('foglio-movimento');
 }
 async function annullaMovimento(id) {
     const m = state.movimenti.find(x => String(x.id) === String(id));
-    const ok = await ui.chiedi({ titolo: m.tipo === 'carico' ? 'Annullare il carico?' : 'Annullare il prelievo?', ok: 'Annulla movimento', annulla: 'Lascia così', pericolo: true,
-        testo: m.tipo === 'carico' ? `Tolgo dall'armadio ${fmt.pezzi(pezziMov(m))}.` : `Rimetto nell'armadio ${fmt.pezzi(pezziMov(m))}.` });
+    const ok = await ui.chiedi({ titolo: m.tipo === 'carico' ? 'Annullare il carico?' : m.tipo === 'rettifica' ? 'Annullare la correzione?' : 'Annullare il prelievo?', ok: 'Annulla movimento', annulla: 'Lascia così', pericolo: true,
+        testo: m.tipo === 'carico' ? `Tolgo dall'armadio ${fmt.pezzi(pezziMov(m))}.` : m.tipo === 'rettifica' ? 'Rimetto le quantità di prima della correzione (tenendo conto di quello che è stato preso nel frattempo).' : `Rimetto nell'armadio ${fmt.pezzi(pezziMov(m))}.` });
     if (!ok) return;
     ui.carica(true);
     const { error } = await sb.rpc('annulla_movimento_armadio', { p_id: m.id });
@@ -1156,6 +1300,25 @@ function collegaEventi() {
         },
         // admin
         'inv-filtro': el => { state.inv.filtro = el.dataset.ref; renderAdmin(); },
+        'conta-inizia': () => { state.conta = { iniziata: new Date().toISOString(), filtro: 'tutti', testo: '', valori: {} }; salvaConta(); renderAdmin(); },
+        'conta-esci': async () => {
+            const n = Object.keys(state.conta.valori).length;
+            if (n && !await ui.chiedi({ titolo: 'Uscire dall\'inventario?', ok: 'Esci e butta via', annulla: 'Continua a contare', pericolo: true,
+                testo: `Hai già contato ${n} oggetti. Se esci perdi i conteggi; per salvarli usa la barra in basso.` })) return;
+            state.conta = null; salvaConta(); renderAdmin(); renderBarraConta();
+        },
+        'conta-filtro': el => { state.conta.filtro = el.dataset.ref; salvaConta(); renderContaLista(); },
+        'conta-giusto': el => {
+            const id = el.dataset.ref, v = valoreConta(id), o = state.mappa.get(id);
+            impostaConta(id, v && v.contato === v.base ? null : (v ? v.base : disp(o)));
+            aggiornaRigaConta(id);
+        },
+        'conta-piu': el => {
+            const id = el.dataset.ref, v = valoreConta(id), o = state.mappa.get(id);
+            impostaConta(id, (v ? v.contato : disp(o)) + Number(el.dataset.val));
+            aggiornaRigaConta(id);
+        },
+        'apri-conta': () => apriSalvaConta(),
         'nuovo-oggetto': () => apriOggetto(null),
         'crea-da-richiesta': el => apriOggetto(null, state.richieste.find(r => String(r.id) === el.dataset.ref)),
         'modifica-oggetto': el => apriOggetto(el.dataset.ref),
@@ -1206,7 +1369,7 @@ function collegaEventi() {
     });
 
     $$('.nav-voce').forEach(b => b.addEventListener('click', () => nav(b.dataset.vista)));
-    $$('#tabs-admin .tab').forEach(t => t.addEventListener('click', () => { state.tab = t.dataset.tab; store.set('tab_admin', state.tab); renderAdmin(); }));
+    $$('#tabs-admin .tab').forEach(t => t.addEventListener('click', () => { state.tab = t.dataset.tab; store.set('tab_admin', state.tab); renderAdmin(); renderBarraConta(); }));
 
     const cerca = $('#cerca'), pulisci = $('#cerca-pulisci');
     const filtra = debounce(() => { state.filtro.testo = cerca.value.trim(); renderNegozio(); }, 150);
@@ -1226,6 +1389,21 @@ function collegaEventi() {
         if (sc) apriDettaglio(sc.dataset.id);
     });
     $('#form-oggetto').addEventListener('submit', salvaOggetto);
+    $('#form-conta').addEventListener('submit', salvaConta2);
+    // Numero scritto a mano nell'inventario: si salva subito, senza ridisegnare la riga
+    $('#admin-corpo').addEventListener('input', e => {
+        if (!e.target.classList.contains('conta-input')) return;
+        const t = e.target.value.trim();
+        impostaConta(e.target.dataset.ref, t === '' ? null : parseInt(t, 10) || 0);
+        aggiornaRigaConta(e.target.dataset.ref, false);
+    });
+    $('#admin-corpo').addEventListener('keydown', e => {
+        // Invio → passa al numero successivo
+        if (e.key !== 'Enter' || !e.target.classList.contains('conta-input')) return;
+        e.preventDefault();
+        const tutti = $$('#conta-lista .conta-input'), i = tutti.indexOf(e.target);
+        (tutti[i + 1] || e.target).focus();
+    });
     $('#ogg-foto').addEventListener('change', e => { const f = e.target.files[0]; if (f) $('#ogg-foto-anteprima').src = URL.createObjectURL(f); });
     $('#kit-cerca').addEventListener('input', debounce(renderKitRisultati, 120));
     $('#rich-nome').value = store.get('nome', '');
@@ -1233,6 +1411,7 @@ function collegaEventi() {
     // Campi di ricerca dentro la gestione (ridisegnati a ogni cambio scheda)
     $('#admin-corpo').addEventListener('input', debounce(e => {
         if (e.target.id === 'inv-cerca') { state.inv.testo = e.target.value; renderInventarioLista(); }
+        if (e.target.id === 'conta-cerca') { state.conta.testo = e.target.value; salvaConta(); renderContaLista(); }
         if (e.target.id === 'carico-cerca') { state.caricoTesto = e.target.value; renderCaricoLista(); }
         if (e.target.id === 'mov-cerca') { movTesto = e.target.value; renderMovimentiLista(); }
         if (e.target.id === 'ordine-cerca') {
