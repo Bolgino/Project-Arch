@@ -83,6 +83,7 @@ const ICONE = {
     libro: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5"/>',
     matita: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
     cestino: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+    bilancia: '<path d="M12 4v16M8 20h8M5 7h14M5 7l-3 7a3 3 0 0 0 6 0L5 7zM19 7l-3 7a3 3 0 0 0 6 0l-3-7z"/>',
     lucchetto: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     esci: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
     attenzione: '<path d="M12 3 22 20H2z"/><path d="M12 10v4M12 17h.01"/>',
@@ -561,6 +562,12 @@ const AIUTO = {
                 ['Come preparo il menu di un campo?', 'In <b>Menu</b> tocca <b>Nuovo menu</b>, scrivi nome, date e quante persone. Poi tocca ogni pasto e scegli le ricette.'],
                 ['Come faccio la lista della spesa?', 'Apri il menu: la lista della spesa somma gli ingredienti di tutte le ricette per il numero di persone, togliendo quello che c\'è già in dispensa.'],
                 ['Posso partire da un campo vecchio?', 'Sì: duplica un menu vecchio e cambia solo quello che serve.']
+            ] },
+            { per: 'tutti', titolo: 'Dosi giuste dai campi passati', voci: [
+                ['Come carico un menu vecchio?', 'In <b>Menu</b> tocca <b>Carica un menu vecchio</b>. Scrivi nome, primo giorno e quante persone eravate. Poi incolla il menu: da Fogli Google o Excel seleziona la tabella e copia, da WhatsApp copia il messaggio. Sotto incolla la spesa fatta, una cosa per riga con la quantità («Pasta 8 kg», «40 uova»). Tocca <b>Leggi</b>, controlla e tocca <b>Salva il campo</b>.'],
+                ['Cosa controllo prima di salvare?', 'Che ogni piatto sia collegato alla ricetta giusta (quelli in arancione non hanno ricetta) e che i nomi della spesa siano uguali agli ingredienti delle ricette (quelli in verde lo sono già).'],
+                ['Com\'è andata?', 'Dopo un campo apri il suo menu e tocca <b>Com\'è andata?</b>. Per ogni ingrediente scrivi quanto avete comprato, se lo sai, e tocca <b>Avanzato tanto</b>, <b>Avanzato un po\'</b>, <b>Giusto</b> o <b>Mancato</b>. Non serve farli tutti.'],
+                ['Come impara le dosi?', 'In <b>Dosi imparate</b> il sito confronta quello che le ricette prevedevano con quello che avete usato davvero, campo per campo, e propone di quanto cambiare le dosi (es. pasta −15%). Puoi scegliere da quali campi imparare. Le ricette cambiano solo quando l\'admin tocca <b>Correggi</b>.']
             ] },
             { per: 'tutti', titolo: 'Ricette', voci: [
                 ['Come aggiungo una ricetta?', 'In <b>Ricette</b> tocca <b>+</b>, scrivi gli ingredienti con le dosi e per quante persone sono. La ricetta resta in attesa finché l\'admin non la approva; intanto puoi ancora modificarla.']
