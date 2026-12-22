@@ -548,6 +548,7 @@ const AIUTO = {
             ] },
             { per: 'admin', titolo: 'Gestione', voci: [
                 ['Inventario', 'Tutti gli oggetti con quantità e soglia di avviso. Tocca un oggetto per cambiare nome, foto, quantità o soglia.'],
+                ['Come faccio l\'inventario?', 'In <b>Gestione → Inventario</b> tocca <b>Fai l\'inventario</b>. Davanti all\'armadio scrivi per ogni oggetto quanti pezzi vedi (o usa <b>−</b> e <b>+</b>), oppure tocca <b>✓</b> se il numero del sito è giusto. Le righe arancioni hanno una differenza. Puoi chiudere e riprendere quando vuoi: i conteggi restano nel telefono. Alla fine tocca la barra in basso e salva: tutte le correzioni finiscono in un solo movimento, che si può annullare. Se qualcuno prende dei pezzi mentre conti, il sito ne tiene conto.'],
                 ['Ordine', 'Propone da solo cosa ordinare al Centro Forniture: esauriti, sotto soglia e richiesti, con almeno i pezzi che sono stati chiesti. Le richieste di oggetti che non sono nell\'armadio finiscono in fondo e nel testo dell\'ordine; con <b>Crealo nell\'armadio</b> diventano oggetti veri. Cambia le quantità, copia o condividi la lista e tocca <b>Segna come inviato</b>. Quando arriva il pacco tocca <b>È arrivato</b>.'],
                 ['Kit, movimenti e statistiche', 'Nei <b>Kit</b> componi i gruppi di pezzi. Nei <b>Movimenti</b> vedi ogni prelievo e carico e puoi annullarlo. Le <b>Statistiche</b> mostrano cosa esce di più.']
             ] }
