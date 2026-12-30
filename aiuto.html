@@ -37,10 +37,12 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="common.js"></script>
+<script src="novita.js"></script>
 <script>
     (async function () {
         ui.montaFogliComuni();
         await auth.init();
+        novita.controlla();
         $('#guida').innerHTML = ['portale', 'armadio', 'cambusa'].map(p => `
             <section class="capitolo" id="${p}">
                 <h2>${esc(AIUTO[p].titolo)}</h2>
