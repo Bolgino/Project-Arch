@@ -230,6 +230,7 @@ const ui = {
         });
         account.monta();
         aiuto.monta();
+        if (typeof novita !== 'undefined') novita.monta();
         document.addEventListener('click', (e) => { if (e.target.closest('[data-chiudi]')) ui.chiudi(); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui._pila.length) ui.chiudi(); });
         window.addEventListener('popstate', () => ui._daIndietro());
@@ -501,6 +502,7 @@ function montaTestata(pagina) {
         b.onclick = () => auth.apriAccount();
         b.insertAdjacentHTML('beforebegin', aiuto.bottone(pagina));
     }
+    if (typeof novita !== 'undefined') novita.controlla();
 }
 
 // ---------- Aiuto ----------
@@ -602,7 +604,8 @@ const aiuto = {
                 <button class="btn btn-icona btn-testo" data-chiudi aria-label="Chiudi">${icon('chiudi')}</button>
             </div>
             <div class="foglio-corpo" id="aiuto-corpo"></div>
-            <div class="foglio-piede"><a class="btn btn-grande btn-largo" href="aiuto.html">${icon('libro', 'ico-s')}Guida completa</a></div>
+            <div class="foglio-piede"><a class="btn btn-grande btn-largo" href="aiuto.html">${icon('libro', 'ico-s')}Guida completa</a>
+                <button class="btn btn-testo btn-largo" type="button" data-novita>Cosa c'è di nuovo</button></div>
         </section>`);
         document.addEventListener('click', (e) => { if (e.target.closest('[data-aiuto]')) this.apri(); });
     },

@@ -73,16 +73,20 @@
         <div class="piede">
             <button class="btn btn-tenue" data-installa hidden>Installa l'app sul telefono</button>
             <button class="btn btn-testo" id="btn-admin" type="button">Accesso capi</button>
+            <button class="btn btn-testo" id="btn-novita" type="button" data-novita>Novità</button>
             <p class="motto">Estote parati</p>
         </div>
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="common.js"></script>
+    <script src="novita.js"></script>
     <script>
         (async function () {
             ui.montaFogliComuni();
             await auth.init();
+            $('#btn-novita').textContent = `Novità della versione ${VERSIONE}`;
+            novita.controlla();
             $('#aiuto-alto').innerHTML = aiuto.bottone('portale');
             const btn = $('#btn-admin');
             if (auth.user) btn.textContent = auth.nome ? `Il tuo account (${auth.nome})` : 'Il tuo account';

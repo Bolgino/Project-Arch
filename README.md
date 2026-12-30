@@ -37,3 +37,16 @@ Ruoli nella tabella `profili`:
 ## Email
 
 `notify-admin` legge la chiave di Resend dal secret `RESEND_API_KEY` del progetto Supabase (Edge Functions → Secrets). Il destinatario è sempre l'admin, chi chiama la funzione non può cambiarlo.
+
+## Novità
+
+Quando qualcuno apre il sito dopo un aggiornamento, compare una finestra con le novità che lo riguardano: chi non è entrato vede quelle per tutti, i capi anche quelle per i capi, l'admin anche le sue. Ognuno le vede una volta sola; si possono rivedere da **Novità** in fondo alla pagina iniziale o dal tasto **?**.
+
+Quando pubblichi una versione nuova:
+
+1. In `novita.js` cambia `VERSIONE` (es. da `'2.4'` a `'2.5'`).
+2. Sempre in `novita.js`, aggiungi in cima a `NOVITA` un blocco con la stessa versione, la data e le voci. Per ogni voce: `per` (`'tutti'`, `'capi'` o `'admin'`), `dove` (`'Sito'`, `'Armadio'` o `'Cambusa'`), `titolo` e `testo`.
+3. In `sw.js` cambia `CACHE_NAME`, così i telefoni scaricano i file nuovi.
+
+Se un aggiornamento non cambia niente per chi usa il sito, non serve toccare `novita.js`.
+

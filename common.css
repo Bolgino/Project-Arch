@@ -422,6 +422,27 @@ button.riga { width: 100%; text-align: left; background: none; border-left: 0; b
 .aiuto-voce[open] summary::after { content: "−"; }
 .aiuto-voce p { padding: 0 14px 14px; margin: 0; color: var(--inchiostro); }
 
+/* ---------- Novità ---------- */
+.novita-versione { margin-bottom: 16px; }
+.novita-versione > h3, .novita-versione > summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 10px; font-family: var(--display); font-size: 20px; font-weight: 700; }
+.novita-data { font-family: var(--testo); font-size: 14px; font-weight: 400; color: var(--grigio); }
+.novita-conta { font-family: var(--testo); font-size: 13px; font-weight: 700; color: var(--grigio); }
+details.novita-versione { border-top: 1px solid var(--linea); padding-top: 6px; margin-bottom: 6px; }
+details.novita-versione > summary { cursor: pointer; list-style: none; min-height: 48px; align-items: center; margin-bottom: 0; }
+details.novita-versione > summary::-webkit-details-marker { display: none; }
+details.novita-versione > summary::after { content: "+"; margin-left: auto; font-family: var(--testo); font-size: 22px; font-weight: 400; color: var(--grigio); }
+details.novita-versione[open] > summary { margin-bottom: 10px; }
+details.novita-versione[open] > summary::after { content: "−"; }
+.novita-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.novita-voce { background: var(--superficie); border: 1px solid var(--linea); border-left: 4px solid var(--generale); border-radius: 12px; padding: 10px 14px 12px; }
+.novita-voce.Armadio { border-left-color: var(--bosco); }
+.novita-voce.Cambusa { border-left-color: var(--fuoco); }
+.novita-dove { font-size: 12.5px; font-weight: 700; color: var(--grigio); }
+.novita-voce.Armadio .novita-dove { color: var(--bosco); }
+.novita-voce.Cambusa .novita-dove { color: var(--fuoco-scuro); }
+.novita-voce h4 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 4px; font-size: 16px; line-height: 1.3; }
+.novita-voce p { margin: 0; font-size: 15px; color: var(--inchiostro); }
+
 /* ---------- Armadio: dettaglio oggetto e richieste ---------- */
 #gruppi .scheda { cursor: pointer; }
 .dett-foto { width: 96px; height: 96px; flex: none; display: flex; align-items: center; justify-content: center; background: #fff; border: 1px solid var(--linea); border-radius: 12px; overflow: hidden; }

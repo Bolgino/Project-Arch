@@ -1,5 +1,5 @@
 // Cambia la versione per forzare l'aggiornamento sui telefoni
-const CACHE_NAME = 'azimut-arch-v9';
+const CACHE_NAME = 'azimut-arch-v10';
 
 const FILE_DEL_SITO = [
   './',
@@ -11,6 +11,7 @@ const FILE_DEL_SITO = [
   './cambusa.js',
   './cambusa-dosi.js',
   './common.js',
+  './novita.js',
   './common.css',
   './manifest.json',
   './icon-192.png',
