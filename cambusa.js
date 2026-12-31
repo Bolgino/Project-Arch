@@ -92,17 +92,22 @@ function localeInput(d) { const x = new Date(d); x.setMinutes(x.getMinutes() - x
 // =====================================================================
 async function caricaDati() {
     ui.carica(true);
-    const [d, r, m, rep] = await Promise.all([
+    const [d, r, m, rep] = await rete.leggiTutto('cambusa', [
         sb.from('cambusa').select('*').order('nome'),
         sb.from('ricette').select('*, ingredienti_ricetta(*)').order('nome'),
         sb.from('menu_campi').select('*').order('inizio', { ascending: false }),
         sb.from('ingredienti_reparto').select('*')
     ]);
     ui.carica(false);
-    if (d.error || r.error) ui.toast(errMsg(d.error || r.error), 'errore');
+    if (d.error || r.error) {
+        // Senza rete e senza copia nel telefono: tengo quello che c'è già sulla pagina
+        if (rete.giu(d.error || r.error) && (state.ricette.length || state.menu.length)) return;
+        ui.toast(rete.giu(d.error || r.error) ? 'Non c\'è rete e su questo telefono non ho ancora una copia della cambusa: aprila una volta con la rete.' : errMsg(d.error || r.error), 'errore');
+    }
     state.dispensa = d.data || [];
     state.ricette = r.data || [];
     state.menu = m.error ? [] : (m.data || []);
+    applicaCodaMenu();
     // Se sto ancora salvando il menu aperto, tengo la mia versione
     if (menuInSospeso) state.menu = state.menu.map(x => String(x.id) === String(menuInSospeso.id) ? menuInSospeso : x);
     state.reparti = new Map((rep.data || []).map(x => [x.nome, x.reparto]));
@@ -112,6 +117,20 @@ async function caricaDati() {
         .sort((a, b) => a.localeCompare(b, 'it')).map(n => `<option value="${esc(n)}">`).join('');
     renderTutto();
 }
+// Modifiche ai menu e spunte della spesa fatte senza rete: non sono ancora sul server, le rimetto sopra
+function applicaCodaMenu() {
+    for (const v of coda.voci()) {
+        const m = state.menu.find(x => String(x.id) === String(v.dati.menu ?? v.dati.id));
+        if (!m) continue;
+        if (v.tipo === 'menu') { m.giorni = v.dati.giorni; m.persone = v.dati.persone; }
+        if (v.tipo === 'spunta') {
+            const s = new Set(m.spesa_spuntati || []);
+            v.dati.presa ? s.add(v.dati.chiave) : s.delete(v.dati.chiave);
+            m.spesa_spuntati = [...s];
+        }
+    }
+}
+
 function renderTutto() {
     renderMenuLista();
     if (state.vista === 'menu-dettaglio') renderMenuDettaglio();
@@ -269,7 +288,15 @@ function salvaMenuPresto() {
     clearTimeout(timerSalva);
     timerSalva = setTimeout(async () => {
         const daSalvare = menuInSospeso;
+        // Senza rete il menu resta nel telefono (solo l'ultima versione) e parte quando torna
+        const dopo = () => {
+            coda.metti('menu', { id: daSalvare.id, giorni: daSalvare.giorni, persone: daSalvare.persone }, 'menu:' + daSalvare.id);
+            if (menuInSospeso === daSalvare) menuInSospeso = null;
+            indicatore('Salvato sul telefono');
+        };
+        if (!navigator.onLine) return dopo();
         const { error } = await sb.from('menu_campi').update({ giorni: daSalvare.giorni, persone: daSalvare.persone, aggiornato_il: new Date().toISOString() }).eq('id', daSalvare.id);
+        if (error && rete.giu(error)) return dopo();
         if (menuInSospeso === daSalvare) menuInSospeso = null;
         indicatore(error ? 'Non salvato: riprova' : 'Salvato');
         if (error) ui.toast(errMsg(error), 'errore');
@@ -433,13 +460,17 @@ async function spunta(chiave) {
     m.spesa_spuntati = [...s];
     renderSpesa();
     try { navigator.vibrate?.(8); } catch { /* niente */ }
+    // Senza rete la spunta resta nel telefono (conta solo l'ultima per ogni cosa) e parte quando torna
+    const dopo = () => coda.metti('spunta', { menu: m.id, chiave, presa }, `spunta:${m.id}:${chiave}`);
+    if (!navigator.onLine) return dopo();
     // Unisco con le spunte di chi sta facendo la spesa insieme a me
-    const { data } = await sb.from('menu_campi').select('spesa_spuntati').eq('id', m.id).maybeSingle();
+    const { data, error: errLettura } = await sb.from('menu_campi').select('spesa_spuntati').eq('id', m.id).maybeSingle();
+    if (errLettura) return rete.giu(errLettura) ? dopo() : ui.toast(errMsg(errLettura), 'errore');
     const unite = new Set(data?.spesa_spuntati || []);
     presa ? unite.add(chiave) : unite.delete(chiave);
     m.spesa_spuntati = [...unite];
     const { error } = await sb.from('menu_campi').update({ spesa_spuntati: m.spesa_spuntati }).eq('id', m.id);
-    if (error) ui.toast(errMsg(error), 'errore');
+    if (error) return rete.giu(error) ? dopo() : ui.toast(errMsg(error), 'errore');
     if (state.vista === 'spesa') renderSpesa();
 }
 
@@ -830,9 +861,13 @@ function collegaEventi() {
         'ricetta-da-pasto': () => { state.dopoRicetta = (id) => { if (id && pastoAperto()) { pastoAperto().ricette.push(id); pastoCambiato(); } }; apriRicetta(null, false, true); },
         'spesa-spunta': el => spunta(el.dataset.ref),
         'spesa-azzera': async () => {
-            const m = menuCorrente(); m.spesa_spuntati = []; renderSpesa();
+            const m = menuCorrente(), prima = m.spesa_spuntati || [];
+            m.spesa_spuntati = []; renderSpesa();
+            // Senza rete: tolgo le spunte una per una dalla coda, così partono insieme alle altre
+            const dopo = () => prima.forEach(chiave => coda.metti('spunta', { menu: m.id, chiave, presa: false }, `spunta:${m.id}:${chiave}`));
+            if (!navigator.onLine) return dopo();
             const { error } = await sb.from('menu_campi').update({ spesa_spuntati: [] }).eq('id', m.id);
-            if (error) ui.toast(errMsg(error), 'errore');
+            if (error) rete.giu(error) ? dopo() : ui.toast(errMsg(error), 'errore');
         },
         'spesa-condividi': () => condividiTesto('Lista della spesa', testoSpesa(menuCorrente())),
         'spesa-copia': () => copiaTesto(testoSpesa(menuCorrente())),
@@ -926,6 +961,7 @@ function attivaTempoReale() {
     collegaEventi();
     collegaEventiDosi();
     osservaBarraFiltri();
+    rete.alRitorno = () => caricaDati();
     await caricaDati();
     const daIndirizzo = () => {
         const [v, id] = location.hash.slice(1).split('/');

@@ -96,6 +96,7 @@ const ICONE = {
     foto: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="m21 16-5-5-8 8"/>',
     carrello: '<path d="M3 4h2l2.4 11h11L21 7H6"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="18" cy="19.5" r="1.5"/>',
     impostazioni: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>',
+    senzarete: '<path d="M3 3l18 18"/><path d="M10.7 5.1A15 15 0 0 1 22 8.5M2 8.5a15 15 0 0 1 4.6-2.9M15.5 9.9A10 10 0 0 1 19 12M5 12a10 10 0 0 1 3.7-2.2M8.5 15.5a5 5 0 0 1 6.2-.6"/><circle cx="12" cy="19" r="1"/>',
     sacco: '<path d="M7 8c0-3 2-5 5-5s5 2 5 5"/><path d="M5 8h14l-1.5 12a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/>'
 };
 function icon(nome, cls = '') {
@@ -231,6 +232,7 @@ const ui = {
         account.monta();
         aiuto.monta();
         if (typeof novita !== 'undefined') novita.monta();
+        rete.monta();
         document.addEventListener('click', (e) => { if (e.target.closest('[data-chiudi]')) ui.chiudi(); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui._pila.length) ui.chiudi(); });
         window.addEventListener('popstate', () => ui._daIndietro());
@@ -265,6 +267,12 @@ const auth = {
     },
     async leggiRuolo() {
         const { data, error } = await sb.rpc('mio_ruolo');
+        if (error && rete.giu(error)) {
+            // Senza rete: uso il ruolo dell'ultima volta
+            const c = store.get('ruolo');
+            if (c?.id === this.user.id) { this.ruolo = c.ruolo; this.nome = c.nome || ''; }
+            return;
+        }
         if (error) {
             // Database senza la migrazione dei capi: vale la regola vecchia
             const { data: adm } = await sb.rpc('is_admin');
@@ -272,6 +280,7 @@ const auth = {
         } else this.ruolo = data || null;
         const { data: p } = await sb.from('profili').select('nome').eq('id', this.user.id).maybeSingle();
         this.nome = p?.nome || '';
+        store.set('ruolo', { id: this.user.id, ruolo: this.ruolo, nome: this.nome });
     },
     apriLogin() { ui.apri('foglio-login'); },
     apriAccount() { this.user ? account.apri() : this.apriLogin(); },
@@ -285,6 +294,7 @@ const auth = {
     },
     async logout() {
         await sb.auth.signOut();
+        rete.dimentica();
         location.reload();
     }
 };
@@ -514,6 +524,7 @@ const AIUTO = {
             { per: 'tutti', titolo: 'A cosa serve', voci: [
                 ['Cos\'è questo sito?', 'Tiene il conto del materiale del gruppo. Nell\'<b>Armadio</b> ci sono distintivi, specialità e kit promessa; nella <b>Cambusa</b> la dispensa, le ricette e i menu dei campi.'],
                 ['Devo registrarmi?', 'No. Chiunque può guardare, prendere dall\'armadio e usare la cambusa. L\'accesso serve solo ai capi che caricano il materiale comprato e all\'admin.'],
+                ['E se non c\'è rete?', 'Vedi l\'armadio, le ricette e i menu com\'erano l\'ultima volta che li hai aperti con la rete. Se prendi dei pezzi, mandi una richiesta o spunti la lista della spesa, resta tutto sul telefono e parte da solo appena torna la connessione: una barra in alto ti dice cosa sta aspettando.'],
                 ['Posso averlo sul telefono come un\'app?', 'Sì. Se compare il tasto <b>Installa l\'app sul telefono</b> toccalo. Altrimenti: su iPhone apri il sito con Safari, tocca Condividi e poi <b>Aggiungi alla schermata Home</b>; su Android apri il menu di Chrome (i tre puntini) e scegli <b>Installa app</b>.']
             ] },
             { per: 'capi', titolo: 'Per i capi', voci: [
@@ -552,7 +563,8 @@ const AIUTO = {
             { per: 'admin', titolo: 'Gestione', voci: [
                 ['Inventario', 'Tutti gli oggetti con quantità e soglia di avviso. Tocca un oggetto per cambiare nome, foto, quantità o soglia.'],
                 ['Come faccio l\'inventario?', 'In <b>Gestione → Inventario</b> tocca <b>Fai l\'inventario</b>. Davanti all\'armadio scrivi per ogni oggetto quanti pezzi vedi (o usa <b>−</b> e <b>+</b>), oppure tocca <b>✓</b> se il numero del sito è giusto. Le righe arancioni hanno una differenza. Puoi chiudere e riprendere quando vuoi: i conteggi restano nel telefono. Alla fine tocca la barra in basso e salva: tutte le correzioni finiscono in un solo movimento, che si può annullare. Se qualcuno prende dei pezzi mentre conti, il sito ne tiene conto.'],
-                ['Ordine', 'Propone da solo cosa ordinare al Centro Forniture: esauriti, sotto soglia e richiesti, con almeno i pezzi che sono stati chiesti. Le richieste di oggetti che non sono nell\'armadio finiscono in fondo e nel testo dell\'ordine; con <b>Crealo nell\'armadio</b> diventano oggetti veri. Cambia le quantità, copia o condividi la lista e tocca <b>Segna come inviato</b>. Quando arriva il pacco tocca <b>È arrivato</b>.'],
+                ['Soglie e riordino', 'In <b>Inventario</b> tocca <b>Sistema le soglie</b>. Per ogni oggetto scegli sotto quanti pezzi finisce nell\'ordine e se va riordinato. Accanto vedi quanti ne sono stati presi nell\'ultimo anno e la soglia che ti consiglio (circa tre mesi di prelievi). Con <b>Non riordinare i mai presi</b> togli dall\'ordine in un colpo tutto quello che non prende nessuno. Salvi tutto insieme dalla barra in basso.'],
+                ['Ordine', 'Propone da solo cosa ordinare al Centro Forniture: quello che è sotto soglia e che qualcuno ha preso nell\'ultimo anno, più quello che è stato richiesto, con almeno i pezzi che sono stati chiesti. Gli oggetti sotto soglia che non prende nessuno restano in fondo, chiusi e a zero: se servono, aprili e aggiungili. Le richieste di oggetti che non sono nell\'armadio finiscono in fondo e nel testo dell\'ordine; con <b>Crealo nell\'armadio</b> diventano oggetti veri. Cambia le quantità, copia o condividi la lista e tocca <b>Segna come inviato</b>. Quando arriva il pacco tocca <b>È arrivato</b>.'],
                 ['Kit, movimenti e statistiche', 'Nei <b>Kit</b> componi i gruppi di pezzi. Nei <b>Movimenti</b> vedi ogni prelievo e carico e puoi annullarlo. Le <b>Statistiche</b> mostrano cosa esce di più.']
             ] }
         ]
@@ -652,6 +664,146 @@ async function notifica(oggetto, html) {
         });
     } catch (e) { console.warn('Email non inviata', e); }
 }
+
+// Email del prelievo (anche per quelli fatti senza rete e inviati dopo)
+function notificaPrelievo(nome, data, fattoIl = null) {
+    const voci = data.voci || [], avvisi = data.avvisi || [];
+    notifica(`Armadio: prelievo di ${nome}`,
+        `${avvisi.length ? `<h3>Stanno finendo</h3><ul>${avvisi.map(a => `<li>${esc(a.nome)}: ne restano ${a.rimasti}</li>`).join('')}</ul><hr>` : ''}` +
+        `<h3>Prelievo dall'Armadio</h3><p><b>Chi:</b> ${esc(nome)}</p>` +
+        (fattoIl ? `<p><b>Quando:</b> ${fmt.data(fattoIl)} alle ${fmt.ora(fattoIl)}, senza rete (inviato appena è tornata)</p>` : '') +
+        `<p>${esc(data.dettagli)}</p><ul>${voci.map(v => `<li>${esc(v.nome)} × ${v.qty}</li>`).join('')}</ul>`);
+}
+
+// ---------- Senza rete ----------
+// Gli ultimi dati letti restano nel telefono: senza rete la pagina mostra quelli.
+// Prelievi, richieste e spunte fatti senza rete aspettano in coda e partono da soli quando torna.
+const rete = {
+    copia: null,            // quando sono stati letti i dati che si vedono, se vengono dal telefono
+    alRitorno: null,        // la pagina ci mette la sua funzione per ricaricare i dati
+    giu(error) {
+        return !navigator.onLine || /Failed to fetch|NetworkError|Load failed|fetch failed|Network request failed|nessuna risposta/i.test(error?.message || String(error || ''));
+    },
+    // Una lettura che non risponde entro qualche secondo vale come "senza rete"
+    conTempo(richiesta, ms = 9000) {
+        return Promise.race([richiesta, new Promise(r => setTimeout(() => r({ data: null, error: { message: 'nessuna risposta dal server' } }), ms))]);
+    },
+    salva(pagina, dati) { store.set('dati_' + pagina, { t: new Date().toISOString(), u: auth.user?.id || null, dati }); },
+    leggi(pagina) { const c = store.get('dati_' + pagina); return c && c.u === (auth.user?.id || null) ? c : null; },
+    dimentica() {
+        try { Object.keys(localStorage).filter(k => k.startsWith('arch_dati_') || k === 'arch_ruolo').forEach(k => localStorage.removeItem(k)); } catch { /* ignora */ }
+    },
+    // Legge dal server e salva una copia; se manca la rete restituisce la copia (stesso formato: [{ data, error }])
+    async leggiTutto(pagina, richieste) {
+        const esiti = await Promise.all(richieste.map(r => this.conTempo(r)));
+        if (!esiti.some(e => e.error && this.giu(e.error))) {
+            this.salva(pagina, esiti.map(e => e.error ? null : e.data));
+            this.copia = null; this.barra();
+            return esiti;
+        }
+        const c = this.leggi(pagina);
+        if (!c) { this.copia = null; this.barra(); return esiti; }
+        this.copia = c.t; this.barra();
+        return c.dati.map(d => ({ data: d, error: null }));
+    },
+    monta() {
+        const testata = $('.testata');
+        const html = `<div class="barra-rete" id="barra-rete" role="status" hidden></div>`;
+        testata ? testata.insertAdjacentHTML('afterend', html) : document.body.insertAdjacentHTML('afterbegin', html);
+        window.addEventListener('offline', () => this.barra());
+        window.addEventListener('online', () => this.torna());
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && coda.voci().length) this.torna(); });
+        // Riprova ogni tanto: a volte il telefono dice di avere rete ma non passa niente
+        setInterval(() => { if (navigator.onLine && (coda.voci().length || this.copia)) this.torna(); }, 30000);
+        this.barra();
+        if (coda.voci().length) setTimeout(() => this.torna(), 1500);
+    },
+    async torna() {
+        if (!navigator.onLine) return this.barra();
+        await coda.invia();
+        if (this.alRitorno && (this.copia || coda._appenaInviate)) { coda._appenaInviate = 0; await this.alRitorno(); }
+        this.barra();
+    },
+    barra() {
+        const el = $('#barra-rete');
+        if (!el) return;
+        const n = coda.voci().length, senza = !navigator.onLine || !!this.copia;
+        const parti = [];
+        if (senza) parti.push(`<b>Senza rete.</b> ${this.copia ? `Vedi i dati salvati ${esc(fmt.quando(this.copia))}.` : 'Quello che vedi potrebbe non essere aggiornato.'}`);
+        if (n) parti.push(`${n === 1 ? '1 cosa aspetta' : `${n} cose aspettano`} di essere ${n === 1 ? 'inviata' : 'inviate'}${senza ? ': partono da sole quando torna la rete.' : '…'}`);
+        el.hidden = !parti.length;
+        el.innerHTML = parti.length ? `${icon(senza ? 'senzarete' : 'orologio', 'ico-s')}<span>${parti.join(' ')}</span>` : '';
+    }
+};
+
+const coda = {
+    _appenaInviate: 0,
+    voci() { return store.get('coda', []); },
+    di(tipo) { return this.voci().filter(v => v.tipo === tipo); },
+    _scrivi(l) { store.set('coda', l); rete.barra(); },
+    // unica: se c'è già una voce con la stessa chiave, la sostituisce (es. l'ultima versione di un menu)
+    metti(tipo, dati, unica = null) {
+        const l = this.voci().filter(v => !unica || v.unica !== unica);
+        l.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, tipo, dati, unica, quando: new Date().toISOString() });
+        this._scrivi(l);
+    },
+    _inCorso: null,
+    invia() {
+        if (!this._inCorso) this._inCorso = this._invia().finally(() => { this._inCorso = null; });
+        return this._inCorso;
+    },
+    async _invia() {
+        let fatte = 0;
+        for (const v of this.voci()) {
+            if (!navigator.onLine) break;
+            let esito;
+            try { esito = CODA[v.tipo] ? await CODA[v.tipo](v.dati, v) : {}; } catch (e) { esito = { error: e }; }
+            if (esito?.error && rete.giu(esito.error)) break;       // ancora senza rete: riprovo più tardi
+            this._scrivi(this.voci().filter(x => x.id !== v.id));   // fatta, o rifiutata dal server: non la riprovo
+            if (esito?.error) ui.toast(esito.avviso || errMsg(esito.error), 'errore');
+            else fatte++;
+        }
+        if (fatte) {
+            this._appenaInviate += fatte;
+            ui.toast(fatte === 1 ? 'Tornata la rete: inviato quello che avevi fatto' : `Tornata la rete: inviate ${fatte} cose che avevi fatto`);
+        }
+        return fatte;
+    }
+};
+
+// Cosa fare con ogni voce della coda quando torna la rete
+const CODA = {
+    async prelievo(d, v) {
+        const { data, error } = await sb.rpc('preleva_armadio', { p_utente: d.nome, p_righe: d.righe });
+        if (!error) { notificaPrelievo(d.nome, data, v.quando); return {}; }
+        if (!rete.giu(error)) {
+            // I pezzi sono già usciti dall'armadio: l'admin deve saperlo per sistemare i numeri
+            notifica(`Armadio: prelievo di ${d.nome} da sistemare`,
+                `<p><b>${esc(d.nome)}</b> ha preso dall'armadio senza rete (${fmt.data(v.quando)} alle ${fmt.ora(v.quando)}), ma quando è tornata la rete il prelievo non è entrato:</p>` +
+                `<p><b>${esc(errMsg(error))}</b></p><ul>${(d.elenco || []).map(r => `<li>${esc(r.nome)} × ${r.qty}</li>`).join('')}</ul><p>Sistema i numeri con l'inventario.</p>`);
+        }
+        return { error, avviso: `Il prelievo di ${d.nome} non è entrato (${errMsg(error)}). Ho avvisato l'admin.` };
+    },
+    async richiesta(d) {
+        const { error } = await sb.rpc('richiedi_armadio', d.args);
+        if (!error) notifica(d.oggetto, d.html);
+        return { error, avviso: error && `La richiesta di ${d.args.p_richiedente || 'qualcuno'} non è partita: ${errMsg(error)}` };
+    },
+    // Spunta della lista della spesa: la unisco a quelle degli altri, come quando c'è la rete
+    async spunta(d) {
+        const { data, error } = await sb.from('menu_campi').select('spesa_spuntati').eq('id', d.menu).maybeSingle();
+        if (error) return { error };
+        if (!data) return {};
+        const s = new Set(data.spesa_spuntati || []);
+        d.presa ? s.add(d.chiave) : s.delete(d.chiave);
+        const r = await sb.from('menu_campi').update({ spesa_spuntati: [...s] }).eq('id', d.menu);
+        return { error: r.error };
+    },
+    async menu(d, v) {
+        const r = await sb.from('menu_campi').update({ giorni: d.giorni, persone: d.persone, aggiornato_il: v.quando }).eq('id', d.id);
+        return { error: r.error, avviso: r.error && `Il menu non è stato salvato: ${errMsg(r.error)}` };
+    }
+};
 
 // ---------- Condivisione ----------
 async function condividiTesto(titolo, testo) {

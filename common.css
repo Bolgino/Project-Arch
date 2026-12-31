@@ -500,3 +500,32 @@ details.novita-versione[open] > summary::after { content: "−"; }
 .esito-giudizi { width: 100%; margin: 0; flex-wrap: wrap; overflow: visible; padding: 0; mask-image: none; -webkit-mask-image: none; }
 .esito-giudizi .chip { font-size: 14px; min-height: 36px; }
 @media (max-width: 420px) { .imp-piatto { grid-template-columns: 1fr auto; } .imp-piatto .input { grid-column: 1 / -1; grid-row: 2; } }
+
+/* ---------- Senza rete ---------- */
+.barra-rete { display: flex; gap: 8px; align-items: flex-start; padding: 9px 16px; background: var(--attenzione-chiaro); color: #5c3b00; font-size: 14px; line-height: 1.35; }
+.barra-rete[hidden] { display: none; }
+.barra-rete .ico { flex: none; margin-top: 1px; }
+.barra-rete > span { flex: 1; max-width: 1100px; }
+.riga.in-coda { background: var(--attenzione-chiaro); }
+.vuoto > .ico:first-child { width: 34px; height: 34px; color: var(--attenzione); margin-bottom: 6px; }
+
+/* ---------- Soglie e riordino ---------- */
+.soglia-riga { flex-wrap: wrap; }
+.soglia-riga.modificata { background: var(--accento-chiaro); }
+.soglia-riga.spenta .riga-titolo { color: var(--grigio); }
+.soglia-riga.spenta .soglia-comandi { opacity: .45; }
+.soglia-azioni { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.chip.chip-piccolo { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.chip.chip-piccolo .ico { width: 15px; height: 15px; margin-right: 3px; vertical-align: -2px; }
+.soglia-consiglio { min-height: 32px; padding: 0 6px; }
+.soglia-comandi { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-left: auto; }
+.soglia-etichetta { font-size: 12px; color: var(--grigio); }
+.soglia-comandi .stepper { width: 120px; }
+.mai-presi summary { cursor: pointer; display: flex; align-items: center; gap: 8px; list-style: none; }
+.mai-presi summary::-webkit-details-marker { display: none; }
+.mai-presi summary b { flex: 1; }
+.mai-presi summary::after { content: '+'; font-weight: 700; font-size: 20px; line-height: 1; }
+.mai-presi[open] summary::after { content: '−'; }
+.mai-presi .lista { margin: 0 -16px -16px; border-radius: 0 0 var(--r-l) var(--r-l); }
+
+.mai-presi summary .conta { font-family: var(--display); font-weight: 600; font-size: 17px; color: var(--grigio); }

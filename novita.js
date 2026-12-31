@@ -13,9 +13,17 @@
 // Nel testo puoi usare <b>grassetto</b>.
 // =====================================================================
 
-const VERSIONE = '2.4';
+const VERSIONE = '2.5';
 
 const NOVITA = [
+    { versione: '2.5', data: '2026-12-31', voci: [
+        { per: 'tutti', dove: 'Sito', titolo: 'Funziona anche senza rete',
+          testo: 'Se manca la connessione vedi l\'armadio, le ricette e i menu com\'erano l\'ultima volta. Se prendi dei pezzi, mandi una richiesta o spunti la lista della spesa, resta tutto sul telefono e parte da solo quando torna la rete. Una barra in alto ti dice cosa sta aspettando.' },
+        { per: 'admin', dove: 'Armadio', titolo: 'Un ordine più corto',
+          testo: 'L\'<b>Ordine</b> propone solo quello che è sotto soglia e che qualcuno ha preso nell\'ultimo anno, più le richieste. Quello che non prende nessuno resta in fondo, chiuso e a zero: lo aggiungi se serve, o lo togli dalle proposte in un colpo.' },
+        { per: 'admin', dove: 'Armadio', titolo: 'Sistema le soglie',
+          testo: 'In <b>Inventario</b> tocca <b>Sistema le soglie</b>: per ogni oggetto scegli sotto quanti pezzi va nell\'ordine e se riordinarlo. Accanto vedi quanti ne sono stati presi e la soglia consigliata.' }
+    ] },
     { versione: '2.4', data: '2026-12-30', voci: [
         { per: 'tutti', dove: 'Sito', titolo: 'Ti diciamo cosa è cambiato',
           testo: 'Quando il sito si aggiorna, la prima volta che lo apri ti mostra le novità che ti riguardano. Le ritrovi sempre in fondo alla pagina iniziale, in <b>Novità</b>.' }
@@ -56,7 +64,7 @@ const NOVITA = [
     ] },
     { versione: '2.0', data: '2026-10-14', voci: [
         { per: 'tutti', dove: 'Sito', titolo: 'Sito nuovo, fatto per il telefono',
-          testo: 'Armadio e Cambusa rifatti da capo: tasti grandi, più leggibili, e si aprono anche senza connessione. Il magazzino non c\'è più.' },
+          testo: 'Armadio e Cambusa rifatti da capo: tasti grandi e più leggibili. Il magazzino non c\'è più.' },
         { per: 'tutti', dove: 'Armadio', titolo: 'Lo zaino',
           testo: 'Tocca <b>Prendi</b>: i pezzi vanno nello zaino e i numeri scendono subito, anche quelli dentro i kit. Poi confermi dalla barra in basso.' },
         { per: 'tutti', dove: 'Armadio', titolo: 'Serve!',
