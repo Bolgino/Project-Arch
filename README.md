@@ -50,3 +50,16 @@ Quando pubblichi una versione nuova:
 
 Se un aggiornamento non cambia niente per chi usa il sito, non serve toccare `novita.js`.
 
+## Senza rete
+
+Ogni pagina salva nel telefono l'ultima copia dei dati che ha letto (`rete.leggiTutto` in `common.js`). Se manca la rete mostra quella, con una barra in alto.
+
+Quello che si fa senza rete finisce in una coda nel telefono (`coda` in `common.js`) e parte da solo quando torna la connessione:
+
+- prelievi dall'armadio
+- richieste
+- spunte della lista della spesa
+- modifiche al menu aperto
+
+Se il server rifiuta un prelievo arrivato dalla coda (per esempio perché nel frattempo i pezzi sono finiti), l'admin riceve un'email per sistemare i numeri. Tutto il resto (inventario, carichi, ricette, gestione) richiede la rete.
+

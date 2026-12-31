@@ -13,6 +13,8 @@ const state = {
     richieste: [], ordini: [],
     richiesta: store.get('richiesta', []),
     conta: store.get('conta', null),
+    soglie: store.get('soglie', null),                 // { filtro, testo, valori: { [id]: { soglia, riordina } } } (bozza nel telefono)
+    maiAperti: false,                                  // nell'ordine, la sezione degli oggetti che nessuno prende è aperta
     movimenti: null,                                   // caricati solo per l'admin
     zaino: store.get('zaino', []),                     // [{ tipo: 'item' | 'kit', id, qty }]
     filtro: { testo: '', categoria: 'tutte', esauriti: store.get('mostra_esauriti', false) },
@@ -94,7 +96,7 @@ function stepper(tipo, id, q, puoPiu, etichetta) {
 // =====================================================================
 async function caricaDati() {
     ui.carica(true);
-    const [o, k, c, r, ord] = await Promise.all([
+    const [o, k, c, r, ord] = await rete.leggiTutto('armadio', [
         sb.from('oggetti').select('*').order('nome'),
         sb.from('pacchetti').select('*').order('nome'),
         sb.from('componenti_pacchetto').select('*'),
@@ -102,7 +104,14 @@ async function caricaDati() {
         sb.from('ordini_forniture').select('*').order('created_at', { ascending: false }).limit(30)
     ]);
     ui.carica(false);
-    if (o.error) { ui.toast(errMsg(o.error), 'errore'); return; }
+    if (o.error) {
+        if (rete.giu(o.error) && !state.oggetti.length) {
+            $('#caricamento')?.remove();
+            $('#gruppi').innerHTML = `<div class="vuoto">${icon('senzarete')}<h3>Non c'è rete</h3><p>Su questo telefono non ho ancora una copia dell'armadio. Aprilo una volta con la rete: poi lo vedi anche senza.</p></div>`;
+            return;
+        }
+        ui.toast(errMsg(o.error), 'errore'); return;
+    }
     state.oggetti = o.data || [];
     state.mappa = new Map(state.oggetti.map(x => [x.id, x]));
     state.kit = k.data || [];
@@ -110,6 +119,7 @@ async function caricaDati() {
     for (const x of c.data || []) { if (!state.compPerKit.has(x.pacchetto_id)) state.compPerKit.set(x.pacchetto_id, []); state.compPerKit.get(x.pacchetto_id).push(x); }
     state.richieste = (r.data || []).filter(x => !x.tipo || x.tipo === 'armadio');
     state.ordini = ord.error ? [] : (ord.data || []);
+    applicaPrelieviInCoda();
     // Toglie dallo zaino cose che non esistono più
     state.zaino = state.zaino.filter(z => z.tipo === 'item' ? state.mappa.has(z.id) : state.kit.some(x => x.id === z.id));
     salvaZaino();
@@ -119,6 +129,15 @@ async function caricaDati() {
 }
 
 function salvaZaino() { store.set('zaino', state.zaino); }
+
+// I prelievi fatti senza rete non sono ancora sul server: li tolgo dai numeri che si vedono
+function applicaPrelieviInCoda() {
+    const togli = (id, q) => { const o = state.mappa.get(id); if (o) o.quantita_disponibile = Math.max(0, disp(o) - q); };
+    for (const v of coda.di('prelievo')) for (const r of v.dati.righe || []) {
+        if (r.tipo === 'item') togli(r.id, r.qty);
+        else for (const c of compDi(r.id)) togli(c.oggetto_id, (c.quantita_necessaria || 1) * r.qty);
+    }
+}
 
 function renderTutto() {
     renderSottotitolo();
@@ -345,20 +364,20 @@ async function preleva(e) {
     if (!nome) { err.textContent = 'Scrivi chi sta prelevando.'; err.hidden = false; return; }
     if (!state.zaino.length) return;
     store.set('nome', nome);
+    const righe = state.zaino.map(r => ({ tipo: r.tipo, id: r.id, qty: r.qty }));
+    if (!navigator.onLine) return prelevaDopo(nome, righe);
     const btn = $('#btn-preleva');
     btn.disabled = true; ui.carica(true);
-    const { data, error } = await sb.rpc('preleva_armadio', { p_utente: nome, p_righe: state.zaino.map(r => ({ tipo: r.tipo, id: r.id, qty: r.qty })) });
+    const { data, error } = await sb.rpc('preleva_armadio', { p_utente: nome, p_righe: righe });
     ui.carica(false); btn.disabled = false;
     if (error) {
+        if (rete.giu(error)) return prelevaDopo(nome, righe);
         err.textContent = errMsg(error); err.hidden = false;
         await caricaDati();
         return;
     }
     const voci = data.voci || [], avvisi = data.avvisi || [];
-    notifica(`Armadio: prelievo di ${nome}`,
-        `${avvisi.length ? `<h3>Stanno finendo</h3><ul>${avvisi.map(a => `<li>${esc(a.nome)}: ne restano ${a.rimasti}</li>`).join('')}</ul><hr>` : ''}` +
-        `<h3>Prelievo dall'Armadio</h3><p><b>Chi:</b> ${esc(nome)}</p><p>${esc(data.dettagli)}</p>` +
-        `<ul>${voci.map(v => `<li>${esc(v.nome)} × ${v.qty}</li>`).join('')}</ul>`);
+    notificaPrelievo(nome, data);
     state.zaino = []; salvaZaino();
     ui.chiudi();
     $('#esito-corpo').innerHTML = `
@@ -368,6 +387,22 @@ async function preleva(e) {
         </div>
         <div class="lista">${voci.map(v => `<div class="riga"><div class="riga-testo"><div class="riga-titolo">${esc(v.nome)}</div></div><div class="riga-num">${v.qty}</div></div>`).join('')}</div>
         ${avvisi.length ? `<div class="avviso" style="margin-top:12px">${icon('attenzione')}<div>Stanno finendo: ${esc(avvisi.map(a => `${a.nome} (${a.rimasti})`).join(', '))}. L'admin riceve un avviso.</div></div>` : ''}`;
+    ui.apri('foglio-esito');
+    await caricaDati();
+}
+
+// Senza rete: il prelievo resta nel telefono e parte quando torna la connessione
+async function prelevaDopo(nome, righe) {
+    const elenco = righe.map(r => ({ qty: r.qty, nome: r.tipo === 'kit' ? state.kit.find(k => k.id === r.id)?.nome || 'Kit' : state.mappa.get(r.id)?.nome || '' }));
+    coda.metti('prelievo', { nome, righe, elenco });
+    state.zaino = []; salvaZaino();
+    ui.chiudi();
+    $('#esito-corpo').innerHTML = `
+        <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
+            <span class="etichetta attenzione" style="padding:8px">${icon('senzarete')}</span>
+            <div><h2 id="esito-titolo">Segnato sul telefono</h2><p class="tenue">Non c'è rete: il prelievo a nome di ${esc(nome)} parte da solo appena torna. Puoi prendere i pezzi.</p></div>
+        </div>
+        <div class="lista">${elenco.map(v => `<div class="riga"><div class="riga-testo"><div class="riga-titolo">${esc(v.nome)}</div></div><div class="riga-num">${v.qty}</div></div>`).join('')}</div>`;
     ui.apri('foglio-esito');
     await caricaDati();
 }
@@ -425,24 +460,36 @@ async function inviaDettaglio(e) {
     const ok = await mandaRichiesta([{ oggetto_id: o.id, qty: dettQta, nome: o.nome }], nome, '');
     if (!ok) return;
     ui.chiudi();
-    ui.toast(`Richiesti ${fmt.pezzi(dettQta)}: ${o._corto}`);
+    if (ok !== 'dopo') ui.toast(`Richiesti ${fmt.pezzi(dettQta)}: ${o._corto}`);
 }
 
 // =====================================================================
 // Richieste
 // =====================================================================
-// Manda una richiesta (una o più voci) e avvisa l'admin. Torna true se è andata.
+// Manda una richiesta (una o più voci) e avvisa l'admin.
+// Torna true se è andata, 'dopo' se è rimasta nel telefono perché manca la rete, false se c'è un errore.
 async function mandaRichiesta(voci, nome, note) {
-    ui.carica(true);
-    const { error } = await sb.rpc('richiedi_armadio', {
+    const args = {
         p_voci: voci.map(v => v.oggetto_id ? { oggetto_id: v.oggetto_id, qty: v.qty } : { oggetto: v.nome, qty: v.qty }),
         p_richiedente: nome || null, p_note: note || null
-    });
-    ui.carica(false);
-    if (error) { ui.toast(errMsg(error), 'errore'); return false; }
+    };
     const elenco = voci.map(v => `<li>${v.qty} × ${esc(v.nome)}${v.oggetto_id ? '' : ' <i>(non è nell\'armadio)</i>'}</li>`).join('');
-    notifica(voci.length === 1 ? `Armadio: richiesti ${v0(voci)}` : `Armadio: richiesta di ${voci.length} oggetti`,
-        `<p><b>${esc(nome || 'Qualcuno')}</b> ha chiesto:</p><ul>${elenco}</ul>${note ? `<p>Note: ${esc(note)}</p>` : ''}`);
+    const email = {
+        oggetto: voci.length === 1 ? `Armadio: richiesti ${v0(voci)}` : `Armadio: richiesta di ${voci.length} oggetti`,
+        html: `<p><b>${esc(nome || 'Qualcuno')}</b> ha chiesto:</p><ul>${elenco}</ul>${note ? `<p>Note: ${esc(note)}</p>` : ''}`
+    };
+    const dopo = () => {
+        coda.metti('richiesta', { args, ...email, elenco: voci.map(v => ({ nome: v.nome, qty: v.qty })) });
+        ui.toast('Non c\'è rete: la richiesta parte da sola quando torna');
+        renderRichieste();
+        return 'dopo';
+    };
+    if (!navigator.onLine) return dopo();
+    ui.carica(true);
+    const { error } = await sb.rpc('richiedi_armadio', args);
+    ui.carica(false);
+    if (error) { if (rete.giu(error)) return dopo(); ui.toast(errMsg(error), 'errore'); return false; }
+    notifica(email.oggetto, email.html);
     await ricaricaRichieste();
     return true;
 }
@@ -477,8 +524,12 @@ function renderRichieste() {
                 <button class="btn btn-icona" data-act="richiesta-elimina" data-ref="${r.id}" aria-label="Elimina richiesta" type="button">${icon('cestino')}</button></div>` : ''}
         </div>`;
     };
-    $('#richieste-aperte').innerHTML = aperte.length ? `<div class="lista">${aperte.map(r => riga(r, true)).join('')}</div>`
-        : `<div class="vuoto"><h3>Non manca niente</h3><p>Quando qualcuno chiede qualcosa, compare qui.</p></div>`;
+    const inCoda = coda.di('richiesta');
+    const htmlCoda = inCoda.length ? `<div class="lista" style="margin-bottom:12px"><div class="lista-titolo">${icon('senzarete', 'ico-s')} Partono quando torna la rete</div>
+        ${inCoda.map(v => `<div class="riga in-coda"><div class="riga-testo"><div class="riga-titolo">${esc((v.dati.elenco || []).map(x => `${x.qty} × ${x.nome}`).join(', '))}</div>
+            <div class="riga-sotto">${v.dati.args.p_richiedente ? `Chiesto da ${esc(v.dati.args.p_richiedente)}, ` : ''}${fmt.quando(v.quando)}</div></div></div>`).join('')}</div>` : '';
+    $('#richieste-aperte').innerHTML = htmlCoda + (aperte.length ? `<div class="lista">${aperte.map(r => riga(r, true)).join('')}</div>`
+        : inCoda.length ? '' : `<div class="vuoto"><h3>Non manca niente</h3><p>Quando qualcuno chiede qualcosa, compare qui.</p></div>`);
     $('#richieste-chiuse').innerHTML = chiuse.length ? `<div class="lista">${chiuse.map(r => riga(r, false)).join('')}</div>` : `<p class="tenue">Ancora niente.</p>`;
 }
 
@@ -572,7 +623,8 @@ async function inviaRichiesta(e) {
     if (!nome) { $('#rich-nome').focus(); return; }
     store.set('nome', nome);
     const voci = state.richiesta.slice();
-    if (!await mandaRichiesta(voci, nome, note)) return;
+    const esito = await mandaRichiesta(voci, nome, note);
+    if (!esito) return;
     state.richiesta = []; store.set('richiesta', []);
     $('#rich-note').value = ''; $('#rich-cerca').value = '';
     renderModuloRichiesta();
@@ -580,7 +632,9 @@ async function inviaRichiesta(e) {
     $('#esito-corpo').innerHTML = `
         <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
             <span class="etichetta ok" style="padding:8px">${icon('spunta')}</span>
-            <div><h2 id="esito-titolo">Richiesta inviata</h2><p class="tenue">L'admin la mette nel prossimo ordine. La trovi in "Già richiesti".</p></div>
+            <div><h2 id="esito-titolo">${esito === 'dopo' ? 'Richiesta pronta' : 'Richiesta inviata'}</h2><p class="tenue">${esito === 'dopo'
+                ? 'Non c\'è rete: parte da sola appena torna. Poi l\'admin la mette nel prossimo ordine.'
+                : 'L\'admin la mette nel prossimo ordine. La trovi in "Già richiesti".'}</p></div>
         </div>
         <div class="lista">${voci.map(v => `<div class="riga"><div class="riga-testo"><div class="riga-titolo">${esc(v.nome)}</div></div><div class="riga-num">${v.qty}</div></div>`).join('')}</div>`;
     ui.apri('foglio-esito');
@@ -598,6 +652,7 @@ function nav(vista) {
     renderBarra();
     renderBarraRichiesta();
     renderBarraConta();
+    renderBarraSoglie();
     if (vista === 'admin') renderAdmin();
     window.scrollTo({ top: 0 });
 }
@@ -607,7 +662,7 @@ function nav(vista) {
 // =====================================================================
 async function caricaMovimenti(forza = false) {
     if (state.movimenti && !forza) return;
-    const { data, error } = await sb.from('movimenti_armadio').select('*').order('created_at', { ascending: false }).limit(2000);
+    const [{ data, error }] = await rete.leggiTutto('armadio_movimenti', [sb.from('movimenti_armadio').select('*').order('created_at', { ascending: false }).limit(2000)]);
     if (error) { ui.toast(errMsg(error), 'errore'); state.movimenti = []; return; }
     state.movimenti = data || [];
 }
@@ -616,7 +671,7 @@ async function renderAdmin() {
     if (!auth.admin) state.tab = 'carico';
     $$('#tabs-admin .tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === state.tab));
     const corpo = $('#admin-corpo');
-    if (['ordine', 'movimenti', 'statistiche'].includes(state.tab) && !state.movimenti) {
+    if (['inventario', 'ordine', 'movimenti', 'statistiche'].includes(state.tab) && !state.movimenti) {
         corpo.innerHTML = `<div class="scheletro" style="height:300px"></div>`;
         await caricaMovimenti();
     }
@@ -627,7 +682,10 @@ async function renderAdmin() {
 // ---------- Inventario ----------
 function renderInventario(corpo) {
     if (state.conta) return renderConta(corpo);
+    if (state.soglie) return renderSoglie(corpo);
     const f = state.inv;
+    const consumo = consumoUltimoAnno();
+    const maiPresi = state.oggetti.filter(o => o.riordina !== false && disp(o) <= soglia(o) && !consumo.get(o.id)).length;
     const sotto = state.oggetti.filter(o => disp(o) > 0 && disp(o) <= soglia(o)).length;
     const zero = state.oggetti.filter(o => disp(o) <= 0).length;
     const noRiord = state.oggetti.filter(o => o.riordina === false).length;
@@ -638,6 +696,9 @@ function renderInventario(corpo) {
         </div>
         <button class="riquadro conta-invito" data-act="conta-inizia" type="button">
             ${icon('spunta')}<span><b>Fai l'inventario</b><span class="tenue piccolo" style="display:block">Davanti all'armadio: conti i pezzi, scrivi quanti sono e salvi tutte le correzioni insieme.</span></span>${icon('avanti')}
+        </button>
+        <button class="riquadro conta-invito" data-act="soglie-inizia" type="button">
+            ${icon('grafico')}<span><b>Sistema le soglie</b><span class="tenue piccolo" style="display:block">Per ogni oggetto: sotto quanti pezzi va nell'ordine e se riordinarlo. Ti consiglio i numeri da quanto si è preso.${maiPresi ? ` <b>${maiPresi}</b> oggetti sotto soglia non li prende nessuno.` : ''}</span></span>${icon('avanti')}
         </button>
         <div class="chips" style="margin-bottom:12px">
             ${[['tutti', `Tutti ${state.oggetti.length}`], ['sotto', `Sotto soglia ${sotto}`], ['zero', `Esauriti ${zero}`], ['noriordina', `Da non riordinare ${noRiord}`]]
@@ -797,6 +858,150 @@ async function salvaConta2(e) {
     await caricaDati();
 }
 
+// ---------- Soglie e riordino ----------
+// La soglia è il numero di pezzi sotto cui (o al quale) l'oggetto finisce nell'ordine.
+// La consiglio da quanto si è preso nell'ultimo anno: circa tre mesi di prelievi.
+const consigliata = usati => usati > 0 ? Math.max(1, Math.ceil(usati / 4)) : null;
+const salvaSoglie = () => store.set('soglie', state.soglie);
+const sogliaDi = o => state.soglie?.valori[o.id]?.soglia ?? soglia(o);
+const riordinaDi = o => state.soglie?.valori[o.id]?.riordina ?? (o.riordina !== false);
+const modificheSoglie = () => state.oggetti.filter(o => state.soglie?.valori[o.id]);
+
+function impostaSoglia(id, campo, valore) {
+    const o = state.mappa.get(id); if (!o) return;
+    const v = { soglia: sogliaDi(o), riordina: riordinaDi(o), [campo]: valore };
+    v.soglia = Math.max(0, Math.min(999, v.soglia));
+    if (v.soglia === soglia(o) && v.riordina === (o.riordina !== false)) delete state.soglie.valori[id];
+    else state.soglie.valori[id] = v;
+    salvaSoglie();
+}
+
+function oggettiSoglie(consumo) {
+    const f = state.soglie, parole = norm(f.testo || '').split(/\s+/).filter(Boolean);
+    return state.oggetti
+        .filter(o => corrisponde(o.nome, parole))
+        .filter(o => f.filtro === 'tutti' || (f.filtro === 'usati' && consumo.get(o.id)) || (f.filtro === 'mai' && !consumo.get(o.id))
+            || (f.filtro === 'no' && !riordinaDi(o)) || (f.filtro === 'modificati' && f.valori[o.id]))
+        .sort((a, b) => ORDINE_CAT.indexOf(catDi(a)) - ORDINE_CAT.indexOf(catDi(b)) || a.nome.localeCompare(b.nome, 'it'));
+}
+
+// Cosa cambiano i due tasti "in blocco"
+function daConsigliare(consumo) {
+    return state.oggetti.filter(o => riordinaDi(o) && consumo.get(o.id) && consigliata(consumo.get(o.id)) !== sogliaDi(o));
+}
+function maiPresiDaTogliere(consumo) {
+    return state.oggetti.filter(o => riordinaDi(o) && !consumo.get(o.id) && !richiestaAperta(o.id));
+}
+
+function renderSoglie(corpo) {
+    const c = consumoUltimoAnno();
+    const nCons = daConsigliare(c).length, nMai = maiPresiDaTogliere(c).length;
+    corpo.innerHTML = `
+        <div class="riquadro" style="margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+                <div><h2 style="margin-bottom:2px">Soglie e riordino</h2>
+                    <p class="tenue piccolo">Quando un oggetto arriva alla sua soglia (o sotto) finisce nell'ordine. Ti consiglio circa tre mesi di prelievi. Niente cambia finché non salvi.</p></div>
+                <button class="btn btn-testo btn-piccolo" data-act="soglie-esci" type="button">Esci</button>
+            </div>
+            <div class="fila-btn" style="margin-top:12px">
+                <button class="btn btn-piccolo" data-act="soglie-consigli" type="button" ${nCons ? '' : 'disabled'}>Usa i consigli${nCons ? ` (${nCons})` : ''}</button>
+                <button class="btn btn-piccolo" data-act="soglie-mai" type="button" ${nMai ? '' : 'disabled'}>Non riordinare i mai presi${nMai ? ` (${nMai})` : ''}</button>
+            </div>
+        </div>
+        <div class="cerca" style="margin-bottom:8px">${icon('cerca')}<input class="input" type="search" id="soglie-cerca" placeholder="Cerca" value="${esc(state.soglie.testo || '')}"></div>
+        <div class="chips" style="margin-bottom:12px" id="soglie-filtri"></div>
+        <div id="soglie-lista"></div>`;
+    renderSoglieLista();
+}
+
+function renderSoglieFiltri(c) {
+    const f = state.soglie, n = fn => state.oggetti.filter(fn).length;
+    $('#soglie-filtri').innerHTML = [
+        ['tutti', `Tutti ${state.oggetti.length}`], ['usati', `Si prendono ${n(o => c.get(o.id))}`], ['mai', `Mai presi ${n(o => !c.get(o.id))}`],
+        ['no', `Non si riordinano ${n(o => !riordinaDi(o))}`], ['modificati', `Modificati ${modificheSoglie().length}`]
+    ].map(([k, t]) => `<button class="chip" data-act="soglie-filtro" data-ref="${k}" aria-pressed="${f.filtro === k}">${t}</button>`).join('');
+}
+
+function rigaSoglia(o, c) {
+    const usati = c.get(o.id) || 0, cons = consigliata(usati), s = sogliaDi(o), r = riordinaDi(o);
+    const mod = !!state.soglie.valori[o.id];
+    const sotto = [usati ? `Presi ${usati} in un anno` : 'Nessuno l\'ha preso in un anno', `ne hai ${disp(o)}`];
+    return `<div class="riga soglia-riga ${mod ? 'modificata' : ''} ${r ? '' : 'spenta'}" data-id="${o.id}">
+        ${o.foto_url ? `<img class="mini" src="${esc(o.foto_url)}" alt="" loading="lazy">` : `<span class="mini mini-vuota"><span class="pallino ${catDi(o)}"></span></span>`}
+        <div class="riga-testo"><div class="riga-titolo">${esc(o.nome)}</div>
+            <div class="riga-sotto">${sotto.join(' · ')}</div>
+            <div class="soglia-azioni">
+                <button class="chip chip-piccolo" data-act="soglia-riordina" data-ref="${o.id}" aria-pressed="${r}" type="button">${r ? `${icon('spunta', 'ico-s')}Si riordina` : 'Non si riordina'}</button>
+                ${r && cons !== null && cons !== s ? `<button class="btn btn-testo btn-piccolo soglia-consiglio" data-act="soglia-consiglio" data-ref="${o.id}" type="button">Consiglio ${cons}</button>` : ''}
+            </div></div>
+        <div class="soglia-comandi"><span class="soglia-etichetta">Soglia</span>
+            <div class="stepper attivo">
+                <button type="button" data-act="soglia-piu" data-ref="${o.id}" data-val="-1" aria-label="Soglia di ${esc(o.nome)}: uno in meno" ${s > 0 ? '' : 'disabled'}>${icon('meno')}</button>
+                <output aria-live="polite">${s}</output>
+                <button type="button" data-act="soglia-piu" data-ref="${o.id}" data-val="1" aria-label="Soglia di ${esc(o.nome)}: uno in più">${icon('piu')}</button>
+            </div></div>
+    </div>`;
+}
+
+function renderSoglieLista() {
+    const c = consumoUltimoAnno(), lista = oggettiSoglie(c);
+    let html = '', cat = null;
+    for (const o of lista) {
+        if (catDi(o) !== cat) { if (cat !== null) html += '</div>'; cat = catDi(o); html += `<div class="lista-titolo" style="margin-top:12px"><span class="pallino ${cat}"></span> ${CATEGORIE[cat]}</div><div class="lista">`; }
+        html += rigaSoglia(o, c);
+    }
+    if (cat !== null) html += '</div>';
+    $('#soglie-lista').innerHTML = html || `<div class="vuoto"><p>Nessun oggetto.</p></div>`;
+    renderSoglieFiltri(c);
+    renderBarraSoglie();
+}
+
+// Ridisegna solo la riga toccata (la lista resta dove sei)
+function aggiornaRigaSoglia(id) {
+    const vecchia = $(`#soglie-lista .soglia-riga[data-id="${id}"]`), o = state.mappa.get(id);
+    if (vecchia && o) vecchia.outerHTML = rigaSoglia(o, consumoUltimoAnno());
+    renderSoglieFiltri(consumoUltimoAnno());
+    renderBarraSoglie();
+}
+
+function renderBarraSoglie() {
+    const b = $('#barra-soglie'); if (!b) return;
+    const attiva = !!state.soglie && !state.conta && state.vista === 'admin' && state.tab === 'inventario';
+    const n = attiva ? modificheSoglie().length : 0;
+    b.classList.toggle('nascosta', !attiva);
+    $('#barra-soglie-n').textContent = n;
+    $('#barra-soglie-testo').innerHTML = `${n === 1 ? '1 modifica' : `${n} modifiche`}<small>${n ? 'Tocca per salvare' : 'Ancora niente da salvare'}</small>`;
+}
+
+async function salvaSoglieTutte() {
+    const m = modificheSoglie();
+    if (!m.length) return ui.toast('Non hai cambiato niente');
+    const descr = o => {
+        const v = state.soglie.valori[o.id], parti = [];
+        if (v.riordina !== (o.riordina !== false)) parti.push(v.riordina ? 'si riordina di nuovo' : 'non si riordina più');
+        if (v.soglia !== soglia(o)) parti.push(`soglia da ${soglia(o)} a ${v.soglia}`);
+        return `<li>${esc(o.nome)}: ${parti.join(', ')}</li>`;
+    };
+    const ok = await ui.chiedi({ titolo: m.length === 1 ? 'Salvare 1 modifica?' : `Salvare ${m.length} modifiche?`, ok: 'Salva',
+        testo: `<ul style="margin:8px 0 0;padding-left:20px">${m.slice(0, 12).map(descr).join('')}${m.length > 12 ? `<li>e altri ${m.length - 12}</li>` : ''}</ul>` });
+    if (!ok) return;
+    // Un aggiornamento per ogni combinazione di soglia e riordino, non uno per oggetto
+    const gruppi = new Map();
+    for (const o of m) { const v = state.soglie.valori[o.id], k = `${v.soglia}|${v.riordina}`; if (!gruppi.has(k)) gruppi.set(k, []); gruppi.get(k).push(o.id); }
+    ui.carica(true);
+    const esiti = await Promise.all([...gruppi].map(([k, ids]) => {
+        const [sg, r] = k.split('|');
+        return sb.from('oggetti').update({ soglia_minima: Number(sg), riordina: r === 'true' }).in('id', ids);
+    }));
+    ui.carica(false);
+    const errore = esiti.find(e => e.error)?.error;
+    if (errore) return ui.toast(errMsg(errore), 'errore');
+    state.soglie = null; salvaSoglie();
+    ui.toast(m.length === 1 ? 'Salvata 1 modifica' : `Salvate ${m.length} modifiche`);
+    await caricaDati();
+    renderBarraSoglie();
+}
+
 let richiestaDaCollegare = null;
 function apriOggetto(id, daRichiesta = null) {
     richiestaDaCollegare = daRichiesta?.id || null;
@@ -894,16 +1099,18 @@ function proposteOrdine() {
         const daProporre = o.riordina !== false && !arrivo.has(o.id) && (disp(o) <= soglia(o) || richiesti.has(o.id));
         if (!daProporre && !extra) continue;
         const usati = consumo.get(o.id) || 0;
+        // Va nell'ordine da solo solo se qualcuno lo prende o lo chiede; gli altri restano in fondo a zero
+        const usata = usati > 0 || richiesti.has(o.id) || extra;
         const obiettivo = Math.max(soglia(o) * 2, usati, 1);
         const chiesti = Number(richiesti.get(o.id)?.quantita || 0);
         const proposta = Math.max(1, obiettivo - disp(o), chiesti);
         const motivi = [];
         motivi.push(disp(o) <= 0 ? 'Esaurito' : `Ne restano ${disp(o)}`);
         if (richiesti.has(o.id)) { const r = richiesti.get(o.id); motivi.push(`${chiesti ? `chiesti ${chiesti}` : 'richiesto'}${r.richiedente ? ` da ${r.richiedente}` : ''}`); }
-        if (usati) motivi.push(`usati ${usati} nell'ultimo anno`);
+        if (usati) motivi.push(`presi ${usati} nell'ultimo anno`);
         if (extra) motivi.push('aggiunto a mano');
-        const q = state.bozza[o.id] ?? (extra ? state.bozza['extra:' + o.id] : proposta);
-        righe.push({ o, q, motivi });
+        const q = state.bozza[o.id] ?? (extra ? state.bozza['extra:' + o.id] : usata ? proposta : 0);
+        righe.push({ o, q, motivi, usata });
     }
     return righe;
 }
@@ -926,8 +1133,9 @@ function renderOrdine(corpo) {
     const dentro = righe.filter(r => r.q > 0);
     const liberi = richiesteLibere();
     const tot = dentro.reduce((a, r) => a + r.q, 0) + liberi.reduce((a, r) => a + (r.quantita || 1), 0);
+    const usate = righe.filter(r => r.usata), mai = righe.filter(r => !r.usata);
     const perCat = new Map();
-    for (const r of righe) { const c = catDi(r.o); if (!perCat.has(c)) perCat.set(c, []); perCat.get(c).push(r); }
+    for (const r of usate) { const c = catDi(r.o); if (!perCat.has(c)) perCat.set(c, []); perCat.get(c).push(r); }
 
     const htmlInviati = inviati.map(ord => {
         const pezzi = (ord.voci || []).reduce((a, v) => a + Number(v.qty || 0), 0);
@@ -949,17 +1157,25 @@ function renderOrdine(corpo) {
         return `<div class="lista-titolo" style="display:flex;align-items:center;gap:8px"><span class="pallino ${c}"></span>
                 <span style="flex:1">${CATEGORIE[c]}: ${n} di ${lista.length}</span>
                 <button class="btn btn-testo btn-piccolo" data-act="ordine-gruppo" data-ref="${c}" data-val="${n > 0 ? 0 : 1}" type="button">${n > 0 ? 'Togli tutti' : 'Rimetti tutti'}</button></div>` +
-            lista.map(r => `<div class="riga">
-                <div class="riga-testo"><div class="riga-titolo">${esc(r.o.nome)}</div><div class="riga-sotto">${esc(r.motivi.join(', '))}</div>
-                    <button class="btn btn-testo btn-piccolo" style="padding:0;min-height:30px" data-act="non-riordinare" data-ref="${r.o.id}" type="button">Non riordinarlo più</button></div>
-                <div style="width:132px;flex:none">${stepperOrdine(r.o.id, r.q)}</div>
-            </div>`).join('');
+            lista.map(rigaOrdine).join('');
     }).join('');
+    const maiOrd = mai.slice().sort((a, b) => ORDINE_CAT.indexOf(catDi(a.o)) - ORDINE_CAT.indexOf(catDi(b.o)) || a.o.nome.localeCompare(b.o.nome, 'it'));
+    const nMai = mai.filter(r => r.q > 0).length;
+    const htmlMai = mai.length ? `<details class="riquadro mai-presi" id="ordine-mai" style="margin-top:14px" ${state.maiAperti ? 'open' : ''}>
+            <summary><b>Sotto soglia, ma non li prende nessuno</b><span class="conta">${nMai ? `${nMai} di ${mai.length}` : mai.length}</span></summary>
+            <p class="tenue piccolo" style="margin:8px 0 10px">Nell'ultimo anno nessuno li ha presi o chiesti, quindi non li metto nell'ordine. Se ne serve qualcuno, aumenta i pezzi; se non servono più, toglili dalle proposte.</p>
+            <div class="fila-btn" style="margin-bottom:10px">
+                <button class="btn btn-piccolo" data-act="non-riordinare-mai" type="button">Non riordinare nessuno di questi</button>
+                <button class="btn btn-piccolo" data-act="vai-soglie" type="button">Sistema le soglie</button>
+            </div>
+            <div class="lista">${maiOrd.map(rigaOrdine).join('')}</div>
+        </details>` : '';
 
     corpo.innerHTML = `${htmlInviati}
         <div class="sezione-testa"><h2>Prossimo ordine</h2><span class="conta">${fmt.pezzi(tot)}</span></div>
-        <p class="tenue" style="margin-bottom:12px">Ho messo quello che è esaurito, sotto soglia o richiesto. Cambia le quantità e manda la lista al Centro Forniture.</p>
-        ${righe.length ? `<div class="lista">${gruppi}</div>` : liberi.length ? '' : `<div class="vuoto"><h3>Non serve ordinare niente</h3><p>Tutto è sopra la soglia di avviso.</p></div>`}
+        <p class="tenue" style="margin-bottom:12px">Ho messo quello che è sotto soglia e che qualcuno ha preso nell'ultimo anno, più quello che è stato richiesto. Cambia le quantità e manda la lista al Centro Forniture.</p>
+        ${usate.length ? `<div class="lista">${gruppi}</div>` : liberi.length ? '' : `<div class="vuoto"><h3>Non serve ordinare niente</h3><p>${mai.length ? 'Di quello che si prende, niente è sotto la soglia.' : 'Tutto è sopra la soglia di avviso.'}</p></div>`}
+        ${htmlMai}
         ${liberi.length ? `<div class="lista" style="margin-top:12px"><div class="lista-titolo">Chiesti ma non sono nell'armadio</div>
             ${liberi.map(r => `<div class="riga">
                 <div class="riga-testo"><div class="riga-titolo">${r.quantita || 1} × ${esc(r.oggetto)}</div>
@@ -976,6 +1192,13 @@ function renderOrdine(corpo) {
             <button class="btn" data-act="ordine-condividi" type="button" ${tot ? '' : 'disabled'}>${icon('condividi', 'ico-s')}Condividi</button>
         </div>
         <button class="btn btn-primario btn-grande btn-largo" style="margin-top:8px" data-act="ordine-invia" type="button" ${tot ? '' : 'disabled'}>Segna come inviato</button>`;
+}
+function rigaOrdine(r) {
+    return `<div class="riga">
+        <div class="riga-testo"><div class="riga-titolo">${esc(r.o.nome)}</div><div class="riga-sotto">${esc(r.motivi.join(', '))}</div>
+            <button class="btn btn-testo btn-piccolo" style="padding:0;min-height:30px" data-act="non-riordinare" data-ref="${r.o.id}" type="button">Non riordinarlo più</button></div>
+        <div style="width:132px;flex:none">${stepperOrdine(r.o.id, r.q)}</div>
+    </div>`;
 }
 function stepperOrdine(id, q) {
     return `<div class="stepper ${q > 0 ? 'attivo' : ''}">
@@ -1325,7 +1548,7 @@ function collegaEventi() {
         'elimina-oggetto': () => eliminaOggetto(),
         'ordine-qta': el => { state.bozza[el.dataset.ref] = Number(el.dataset.val); salvaBozza(); renderAdmin(); },
         'ordine-gruppo': el => {
-            for (const r of proposteOrdine()) if (catDi(r.o) === el.dataset.ref) {
+            for (const r of proposteOrdine()) if (r.usata && catDi(r.o) === el.dataset.ref) {
                 if (el.dataset.val === '0') state.bozza[r.o.id] = 0; else delete state.bozza[r.o.id];
             }
             salvaBozza(); renderAdmin();
@@ -1339,6 +1562,45 @@ function collegaEventi() {
             ui.toast(`${o._corto}: non lo propongo più. Puoi cambiarlo dall'inventario.`);
             renderAdmin();
         },
+        'non-riordinare-mai': async () => {
+            const mai = proposteOrdine().filter(r => !r.usata && !(r.q > 0));
+            if (!mai.length) return ui.toast('Quelli che restano li hai messi nell\'ordine', 'errore');
+            if (!await ui.chiedi({ titolo: `Non riordinare ${mai.length === 1 ? '1 oggetto' : `${mai.length} oggetti`}?`, ok: 'Non riordinarli',
+                testo: 'Non finiranno più tra le proposte dell\'ordine. Restano nell\'armadio e si possono prendere. Li rimetti quando vuoi da <b>Sistema le soglie</b> o dalla scheda dell\'oggetto.' +
+                    (mai.length < proposteOrdine().filter(r => !r.usata).length ? ' Quelli a cui hai messo dei pezzi restano nell\'ordine.' : '') })) return;
+            ui.carica(true);
+            const { error } = await sb.from('oggetti').update({ riordina: false }).in('id', mai.map(r => r.o.id));
+            ui.carica(false);
+            if (error) return ui.toast(errMsg(error), 'errore');
+            ui.toast(`${mai.length === 1 ? '1 oggetto tolto' : `${mai.length} oggetti tolti`} dalle proposte`);
+            await caricaDati();
+        },
+        'vai-soglie': () => {
+            state.tab = 'inventario'; store.set('tab_admin', state.tab);
+            if (!state.conta && !state.soglie) { state.soglie = { filtro: 'mai', testo: '', valori: {} }; salvaSoglie(); }
+            renderAdmin(); renderBarraConta(); window.scrollTo({ top: 0 });
+        },
+        'soglie-inizia': () => { state.soglie = { filtro: 'tutti', testo: '', valori: {} }; salvaSoglie(); renderAdmin(); window.scrollTo({ top: 0 }); },
+        'soglie-esci': async () => {
+            const n = modificheSoglie().length;
+            if (n && !await ui.chiedi({ titolo: 'Uscire senza salvare?', ok: 'Esci e butta via', annulla: 'Resta', pericolo: true,
+                testo: `Hai ${n === 1 ? '1 modifica' : `${n} modifiche`} non salvate. Per salvarle usa la barra in basso.` })) return;
+            state.soglie = null; salvaSoglie(); renderAdmin(); renderBarraSoglie();
+        },
+        'soglie-filtro': el => { state.soglie.filtro = el.dataset.ref; salvaSoglie(); renderSoglieLista(); },
+        'soglie-consigli': () => {
+            const c = consumoUltimoAnno();
+            for (const o of daConsigliare(c)) impostaSoglia(o.id, 'soglia', consigliata(c.get(o.id)));
+            renderAdmin();
+        },
+        'soglie-mai': () => {
+            for (const o of maiPresiDaTogliere(consumoUltimoAnno())) impostaSoglia(o.id, 'riordina', false);
+            renderAdmin();
+        },
+        'soglia-piu': el => { const o = state.mappa.get(el.dataset.ref); if (!o) return; impostaSoglia(o.id, 'soglia', sogliaDi(o) + Number(el.dataset.val)); aggiornaRigaSoglia(o.id); },
+        'soglia-riordina': el => { const o = state.mappa.get(el.dataset.ref); if (!o) return; impostaSoglia(o.id, 'riordina', !riordinaDi(o)); aggiornaRigaSoglia(o.id); },
+        'soglia-consiglio': el => { const o = state.mappa.get(el.dataset.ref); if (!o) return; impostaSoglia(o.id, 'soglia', consigliata(consumoUltimoAnno().get(o.id))); aggiornaRigaSoglia(o.id); },
+        'salva-soglie': () => salvaSoglieTutte(),
         'ordine-copia': () => copiaTesto(testoOrdine(proposteOrdine())),
         'ordine-condividi': () => condividiTesto('Ordine materiale', testoOrdine(proposteOrdine())),
         'ordine-invia': () => inviaOrdine(),
@@ -1369,7 +1631,7 @@ function collegaEventi() {
     });
 
     $$('.nav-voce').forEach(b => b.addEventListener('click', () => nav(b.dataset.vista)));
-    $$('#tabs-admin .tab').forEach(t => t.addEventListener('click', () => { state.tab = t.dataset.tab; store.set('tab_admin', state.tab); renderAdmin(); renderBarraConta(); }));
+    $$('#tabs-admin .tab').forEach(t => t.addEventListener('click', () => { state.tab = t.dataset.tab; store.set('tab_admin', state.tab); renderAdmin(); renderBarraConta(); renderBarraSoglie(); }));
 
     const cerca = $('#cerca'), pulisci = $('#cerca-pulisci');
     const filtra = debounce(() => { state.filtro.testo = cerca.value.trim(); renderNegozio(); }, 150);
@@ -1404,6 +1666,8 @@ function collegaEventi() {
         const tutti = $$('#conta-lista .conta-input'), i = tutti.indexOf(e.target);
         (tutti[i + 1] || e.target).focus();
     });
+    // La sezione "non li prende nessuno" dell'ordine resta aperta o chiusa quando la pagina si ridisegna
+    $('#admin-corpo').addEventListener('toggle', e => { if (e.target.id === 'ordine-mai') state.maiAperti = e.target.open; }, true);
     $('#ogg-foto').addEventListener('change', e => { const f = e.target.files[0]; if (f) $('#ogg-foto-anteprima').src = URL.createObjectURL(f); });
     $('#kit-cerca').addEventListener('input', debounce(renderKitRisultati, 120));
     $('#rich-nome').value = store.get('nome', '');
@@ -1412,6 +1676,7 @@ function collegaEventi() {
     $('#admin-corpo').addEventListener('input', debounce(e => {
         if (e.target.id === 'inv-cerca') { state.inv.testo = e.target.value; renderInventarioLista(); }
         if (e.target.id === 'conta-cerca') { state.conta.testo = e.target.value; salvaConta(); renderContaLista(); }
+        if (e.target.id === 'soglie-cerca') { state.soglie.testo = e.target.value; salvaSoglie(); renderSoglieLista(); }
         if (e.target.id === 'carico-cerca') { state.caricoTesto = e.target.value; renderCaricoLista(); }
         if (e.target.id === 'mov-cerca') { movTesto = e.target.value; renderMovimentiLista(); }
         if (e.target.id === 'ordine-cerca') {
@@ -1466,6 +1731,7 @@ function attivaTempoReale() {
     const daIndirizzo = () => { const h = location.hash.slice(1); nav(['richieste', 'admin'].includes(h) ? h : 'negozio'); };
     daIndirizzo();
     window.addEventListener('hashchange', daIndirizzo);
+    rete.alRitorno = () => { state.movimenti = null; return caricaDati(); };
     await caricaDati();
     attivaTempoReale();
 })();
